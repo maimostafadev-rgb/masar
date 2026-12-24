@@ -1,0 +1,40 @@
+/* Narrow panels keep sign-in and tracking content easy to scan. */
+.auth-panel,
+.tracking-panel {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.auth-panel .order-form {
+  direction: ltr;
+}
+
+.tracking-card {
+  margin-top: 24px;
+}
+
+.tracking-card .muted {
+  margin: 20px 0 0;
+}
+
+.logout-button {
+  border: 1px solid #dce5dd;
+  border-radius: 7px;
+  padding: 10px 14px;
+  background: #fff;
+  color: #294e41;
+  font: inherit;
+}
+
+.alert.success a {
+  display: inline-block;
+  margin-top: 8px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+@media (max-width: 700px) {
+  .logout-button {
+    padding: 8px 10px;
+  }
+}

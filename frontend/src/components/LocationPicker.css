@@ -1,0 +1,35 @@
+/* A fixed map height keeps the picker usable inside the order form. */
+.location-picker {
+  margin-top: 18px;
+}
+
+.location-picker h3 {
+  margin: 0 0 8px;
+  color: #23483a;
+  font-size: 15px;
+}
+
+.location-hint,
+.location-status {
+  color: #65736b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.location-gps-button {
+  margin-bottom: 12px;
+}
+
+.location-map {
+  height: 340px;
+  width: 100%;
+  border: 1px solid #dce5dd;
+  border-radius: 8px;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.location-status.selected {
+  color: #267047;
+  font-weight: 700;
+}

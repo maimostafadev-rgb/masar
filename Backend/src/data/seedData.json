@@ -1,0 +1,790 @@
+{
+  "project": "مسار - بيانات تجريبية",
+  "version": "2.0",
+  "generated_at": "2026-12-18T15:15:00+02:00",
+  "note": "بيانات وهمية لمشروع مسار التعليمي. أسماء المتاجر والمندوبين وأرقام التليفونات والعناوين كلها خيالية ولا تخص أي شركة أو شخص حقيقي. الأسعار تقديرية لسوق القاهرة في ديسمبر 2026 وليست من متجر حقيقي. المفاتيح إنجليزي، والقيم العربية ما عدا category_key و vehicle و status.",
+  "merchants": [
+    {
+      "id": "merchant-01",
+      "name": "كشري التحرير",
+      "category": "مطعم",
+      "category_key": "restaurant",
+      "area": "وسط البلد",
+      "address": "24 شارع طلعت حرب، وسط البلد، القاهرة",
+      "phone": "0225743311",
+      "products": [
+        {
+          "id": "merchant-01-product-1",
+          "name": "طبق كشري وسط",
+          "price": 58
+        },
+        {
+          "id": "merchant-01-product-2",
+          "name": "طبق كشري كبير",
+          "price": 72
+        },
+        {
+          "id": "merchant-01-product-3",
+          "name": "طبق مكرونة بالبشاميل",
+          "price": 85
+        },
+        {
+          "id": "merchant-01-product-4",
+          "name": "طبق أرز باللبن",
+          "price": 38
+        }
+      ]
+    },
+    {
+      "id": "merchant-02",
+      "name": "مشويات العمدة",
+      "category": "مطعم",
+      "category_key": "restaurant",
+      "area": "المهندسين",
+      "address": "7 شارع شهاب، المهندسين، الجيزة",
+      "phone": "0233458820",
+      "products": [
+        {
+          "id": "merchant-02-product-1",
+          "name": "وجبة مشكل مشاوي",
+          "price": 245
+        },
+        {
+          "id": "merchant-02-product-2",
+          "name": "كفتة مشوية ربع كيلو",
+          "price": 118
+        },
+        {
+          "id": "merchant-02-product-3",
+          "name": "شيش طاووق ربع كيلو",
+          "price": 105
+        },
+        {
+          "id": "merchant-02-product-4",
+          "name": "حمام محشي",
+          "price": 195
+        }
+      ]
+    },
+    {
+      "id": "merchant-03",
+      "name": "بيتزا كازا ميا",
+      "category": "مطعم",
+      "category_key": "restaurant",
+      "area": "مدينة نصر",
+      "address": "15 شارع عباس العقاد، مدينة نصر، القاهرة",
+      "phone": "0226724415",
+      "products": [
+        {
+          "id": "merchant-03-product-1",
+          "name": "بيتزا مارجريتا وسط",
+          "price": 135
+        },
+        {
+          "id": "merchant-03-product-2",
+          "name": "بيتزا سجق وموتزاريلا وسط",
+          "price": 175
+        },
+        {
+          "id": "merchant-03-product-3",
+          "name": "بيتزا فراخ باربكيو وسط",
+          "price": 190
+        },
+        {
+          "id": "merchant-03-product-4",
+          "name": "بيتزا سي فود وسط",
+          "price": 235
+        }
+      ]
+    },
+    {
+      "id": "merchant-04",
+      "name": "أسماك بحري",
+      "category": "مطعم",
+      "category_key": "restaurant",
+      "area": "مصر الجديدة",
+      "address": "3 شارع الحجاز، مصر الجديدة، القاهرة",
+      "phone": "0226357714",
+      "products": [
+        {
+          "id": "merchant-04-product-1",
+          "name": "سمك بلطي مشوي كيلو",
+          "price": 225
+        },
+        {
+          "id": "merchant-04-product-2",
+          "name": "سمك بوري مشوي كيلو",
+          "price": 265
+        },
+        {
+          "id": "merchant-04-product-3",
+          "name": "جمبري مقلي نص كيلو",
+          "price": 340
+        },
+        {
+          "id": "merchant-04-product-4",
+          "name": "رنجة مدخنة كيلو",
+          "price": 185
+        }
+      ]
+    },
+    {
+      "id": "merchant-05",
+      "name": "حلويات الشرق",
+      "category": "مطعم",
+      "category_key": "restaurant",
+      "area": "شبرا",
+      "address": "81 شارع شبرا الرئيسي، شبرا، القاهرة",
+      "phone": "0222016630",
+      "products": [
+        {
+          "id": "merchant-05-product-1",
+          "name": "كنافة بالكريمة كيلو",
+          "price": 265
+        },
+        {
+          "id": "merchant-05-product-2",
+          "name": "بقلاوة مشكلة كيلو",
+          "price": 385
+        },
+        {
+          "id": "merchant-05-product-3",
+          "name": "بسبوسة بالمكسرات كيلو",
+          "price": 155
+        },
+        {
+          "id": "merchant-05-product-4",
+          "name": "بلح الشام كيلو",
+          "price": 210
+        }
+      ]
+    },
+    {
+      "id": "merchant-06",
+      "name": "فول وطعمية الحاج رجب",
+      "category": "مطعم",
+      "category_key": "restaurant",
+      "area": "حلوان",
+      "address": "6 شارع راغب، حلوان، القاهرة",
+      "phone": "0225562207",
+      "products": [
+        {
+          "id": "merchant-06-product-1",
+          "name": "ساندوتش فول وطعمية",
+          "price": 26
+        },
+        {
+          "id": "merchant-06-product-2",
+          "name": "طبق فول مدمس بالزيت",
+          "price": 35
+        },
+        {
+          "id": "merchant-06-product-3",
+          "name": "صحن طعمية 6 حبات",
+          "price": 45
+        },
+        {
+          "id": "merchant-06-product-4",
+          "name": "ساندوتش بطاطس",
+          "price": 24
+        }
+      ]
+    },
+    {
+      "id": "merchant-07",
+      "name": "سوبر ماركت النور",
+      "category": "سوبر ماركت",
+      "category_key": "grocery",
+      "area": "المعادي",
+      "address": "47 شارع 9، المعادي، القاهرة",
+      "phone": "0225249903",
+      "products": [
+        {
+          "id": "merchant-07-product-1",
+          "name": "طماطم كيلو",
+          "price": 24
+        },
+        {
+          "id": "merchant-07-product-2",
+          "name": "أرز مصري كيلو",
+          "price": 44
+        },
+        {
+          "id": "merchant-07-product-3",
+          "name": "زيت عباد الشمس 1 لتر",
+          "price": 82
+        },
+        {
+          "id": "merchant-07-product-4",
+          "name": "بيض طبق 30 بيضة",
+          "price": 178
+        }
+      ]
+    },
+    {
+      "id": "merchant-08",
+      "name": "سوبر ماركت الفتح",
+      "category": "سوبر ماركت",
+      "category_key": "grocery",
+      "area": "التجمع الخامس",
+      "address": "كايرو بيزنس بلازا، التجمع الخامس، القاهرة",
+      "phone": "0228115540",
+      "products": [
+        {
+          "id": "merchant-08-product-1",
+          "name": "لبن طويل الأمد 1 لتر",
+          "price": 47
+        },
+        {
+          "id": "merchant-08-product-2",
+          "name": "جبنة بيضاء نص كيلو",
+          "price": 92
+        },
+        {
+          "id": "merchant-08-product-3",
+          "name": "مكرونة إسباجتي 500 جم",
+          "price": 29
+        },
+        {
+          "id": "merchant-08-product-4",
+          "name": "سكر كيلو",
+          "price": 39
+        }
+      ]
+    },
+    {
+      "id": "merchant-09",
+      "name": "بقالة الحاج عبد الله",
+      "category": "بقالة",
+      "category_key": "grocery",
+      "area": "عين شمس",
+      "address": "12 شارع أحمد عصمت، عين شمس، القاهرة",
+      "phone": "0224841176",
+      "products": [
+        {
+          "id": "merchant-09-product-1",
+          "name": "شاي ناعم 250 جم",
+          "price": 68
+        },
+        {
+          "id": "merchant-09-product-2",
+          "name": "قهوة سريعة التحضير 200 جم",
+          "price": 235
+        },
+        {
+          "id": "merchant-09-product-3",
+          "name": "صلصة طماطم 320 جم",
+          "price": 23
+        },
+        {
+          "id": "merchant-09-product-4",
+          "name": "مياه معدنية 6 زجاجات",
+          "price": 42
+        }
+      ]
+    },
+    {
+      "id": "merchant-10",
+      "name": "بقالة الأمانة",
+      "category": "بقالة",
+      "category_key": "grocery",
+      "area": "فيصل",
+      "address": "39 شارع الملك فيصل، فيصل، الجيزة",
+      "phone": "0237712045",
+      "products": [
+        {
+          "id": "merchant-10-product-1",
+          "name": "عدس أصفر كيلو",
+          "price": 58
+        },
+        {
+          "id": "merchant-10-product-2",
+          "name": "فول بلدي كيلو",
+          "price": 46
+        },
+        {
+          "id": "merchant-10-product-3",
+          "name": "مسحوق غسيل 4 كيلو",
+          "price": 190
+        },
+        {
+          "id": "merchant-10-product-4",
+          "name": "صابون 4 قطع",
+          "price": 62
+        }
+      ]
+    },
+    {
+      "id": "merchant-11",
+      "name": "مكسرات الأصيل",
+      "category": "مكسرات وياميش",
+      "category_key": "nuts",
+      "area": "الزمالك",
+      "address": "11 شارع البرازيل، الزمالك، القاهرة",
+      "phone": "0227358812",
+      "products": [
+        {
+          "id": "merchant-11-product-1",
+          "name": "كاجو كيلو",
+          "price": 890
+        },
+        {
+          "id": "merchant-11-product-2",
+          "name": "لوز مقشر كيلو",
+          "price": 520
+        },
+        {
+          "id": "merchant-11-product-3",
+          "name": "بندق محمص كيلو",
+          "price": 475
+        },
+        {
+          "id": "merchant-11-product-4",
+          "name": "مشمشية كيلو",
+          "price": 340
+        }
+      ]
+    },
+    {
+      "id": "merchant-12",
+      "name": "ياميش الشام",
+      "category": "مكسرات وياميش",
+      "category_key": "nuts",
+      "area": "المطرية",
+      "address": "25 شارع الحرية، المطرية، القاهرة",
+      "phone": "0222526614",
+      "products": [
+        {
+          "id": "merchant-12-product-1",
+          "name": "تمر مجدول كيلو",
+          "price": 185
+        },
+        {
+          "id": "merchant-12-product-2",
+          "name": "زبيب كيلو",
+          "price": 265
+        },
+        {
+          "id": "merchant-12-product-3",
+          "name": "تين مجفف كيلو",
+          "price": 320
+        },
+        {
+          "id": "merchant-12-product-4",
+          "name": "مكسرات مشكلة 500 جم",
+          "price": 425
+        }
+      ]
+    },
+    {
+      "id": "merchant-13",
+      "name": "تكنو ستور",
+      "category": "إلكترونيات وأكسسوارات",
+      "category_key": "electronics",
+      "area": "6 أكتوبر",
+      "address": "مول العرب، 6 أكتوبر، الجيزة",
+      "phone": "0238352270",
+      "products": [
+        {
+          "id": "merchant-13-product-1",
+          "name": "سماعات بلوتوث لاسلكية",
+          "price": 2450
+        },
+        {
+          "id": "merchant-13-product-2",
+          "name": "باور بانك 20000 مللي أمبير",
+          "price": 1290
+        },
+        {
+          "id": "merchant-13-product-3",
+          "name": "شاحن سريع 33 وات",
+          "price": 480
+        },
+        {
+          "id": "merchant-13-product-4",
+          "name": "سماعة بلوتوث محمولة",
+          "price": 2150
+        }
+      ]
+    },
+    {
+      "id": "merchant-14",
+      "name": "عالم الإلكترونيات",
+      "category": "إلكترونيات وأكسسوارات",
+      "category_key": "electronics",
+      "area": "الشيخ زايد",
+      "address": "3 شارع النخيل، الشيخ زايد، الجيزة",
+      "phone": "0238581194",
+      "products": [
+        {
+          "id": "merchant-14-product-1",
+          "name": "ساعة ذكية",
+          "price": 2750
+        },
+        {
+          "id": "merchant-14-product-2",
+          "name": "كابل شحن Type-C مترين",
+          "price": 210
+        },
+        {
+          "id": "merchant-14-product-3",
+          "name": "هاندز فري بلوتوث",
+          "price": 395
+        },
+        {
+          "id": "merchant-14-product-4",
+          "name": "جراب وشاشة حماية",
+          "price": 285
+        }
+      ]
+    },
+    {
+      "id": "merchant-15",
+      "name": "أجهزة الشرقاوي",
+      "category": "أجهزة منزلية",
+      "category_key": "appliances",
+      "area": "الهرم",
+      "address": "62 شارع الهرم، الهرم، الجيزة",
+      "phone": "0235864402",
+      "products": [
+        {
+          "id": "merchant-15-product-1",
+          "name": "ميكروويف 25 لتر",
+          "price": 7250
+        },
+        {
+          "id": "merchant-15-product-2",
+          "name": "كاتيل كهربائي 1.7 لتر",
+          "price": 1150
+        },
+        {
+          "id": "merchant-15-product-3",
+          "name": "خلاط 400 وات",
+          "price": 1850
+        },
+        {
+          "id": "merchant-15-product-4",
+          "name": "مكنسة كهربائية 2000 وات",
+          "price": 5900
+        }
+      ]
+    },
+    {
+      "id": "merchant-16",
+      "name": "بيت الأجهزة",
+      "category": "أجهزة منزلية",
+      "category_key": "appliances",
+      "area": "مدينة نصر",
+      "address": "9 شارع مصطفى النحاس، مدينة نصر، القاهرة",
+      "phone": "0222706638",
+      "products": [
+        {
+          "id": "merchant-16-product-1",
+          "name": "ميكروويف 30 لتر",
+          "price": 7990
+        },
+        {
+          "id": "merchant-16-product-2",
+          "name": "غلاية ستانلس 1.8 لتر",
+          "price": 1450
+        },
+        {
+          "id": "merchant-16-product-3",
+          "name": "محضر طعام 800 وات",
+          "price": 2400
+        },
+        {
+          "id": "merchant-16-product-4",
+          "name": "مكنسة بدون كيس",
+          "price": 6400
+        }
+      ]
+    },
+    {
+      "id": "merchant-17",
+      "name": "صيدلية الرحمة",
+      "category": "صيدلية",
+      "category_key": "pharmacy",
+      "area": "مصر الجديدة",
+      "address": "18 شارع الميرغني، مصر الجديدة، القاهرة",
+      "phone": "0224187735",
+      "products": [
+        {
+          "id": "merchant-17-product-1",
+          "name": "باراسيتامول 20 قرص",
+          "price": 32
+        },
+        {
+          "id": "merchant-17-product-2",
+          "name": "فيتامين سي فوار 20 قرص",
+          "price": 68
+        },
+        {
+          "id": "merchant-17-product-3",
+          "name": "شراب كحة للأطفال",
+          "price": 78
+        },
+        {
+          "id": "merchant-17-product-4",
+          "name": "مقياس حرارة رقمي",
+          "price": 195
+        }
+      ]
+    },
+    {
+      "id": "merchant-18",
+      "name": "صيدلية النيل",
+      "category": "صيدلية",
+      "category_key": "pharmacy",
+      "area": "شبرا",
+      "address": "44 شارع الترعة البولاقية، شبرا، القاهرة",
+      "phone": "0222034419",
+      "products": [
+        {
+          "id": "merchant-18-product-1",
+          "name": "كمامات طبية 50 قطعة",
+          "price": 65
+        },
+        {
+          "id": "merchant-18-product-2",
+          "name": "مطهر جروح 100 مل",
+          "price": 45
+        },
+        {
+          "id": "merchant-18-product-3",
+          "name": "لاصق طبي علبة",
+          "price": 28
+        },
+        {
+          "id": "merchant-18-product-4",
+          "name": "مقياس ضغط رقمي",
+          "price": 720
+        }
+      ]
+    },
+    {
+      "id": "merchant-19",
+      "name": "زهور الحب",
+      "category": "ورد وهدايا",
+      "category_key": "gifts",
+      "area": "الزمالك",
+      "address": "7 شارع 26 يوليو، الزمالك، القاهرة",
+      "phone": "0227365510",
+      "products": [
+        {
+          "id": "merchant-19-product-1",
+          "name": "بوكيه ورد جوري 25 وردة",
+          "price": 850
+        },
+        {
+          "id": "merchant-19-product-2",
+          "name": "بوكيه ورد بلدي",
+          "price": 450
+        },
+        {
+          "id": "merchant-19-product-3",
+          "name": "صندوق ورد مع شوكولاتة",
+          "price": 1200
+        },
+        {
+          "id": "merchant-19-product-4",
+          "name": "بوكيه تهنئة مع بالونات",
+          "price": 640
+        }
+      ]
+    },
+    {
+      "id": "merchant-20",
+      "name": "بيتنا للمستلزمات",
+      "category": "مستلزمات بيت",
+      "category_key": "household",
+      "area": "حلوان",
+      "address": "14 شارع منصور، حلوان، القاهرة",
+      "phone": "0225598821",
+      "products": [
+        {
+          "id": "merchant-20-product-1",
+          "name": "طقم أطباق زجاج 12 قطعة",
+          "price": 480
+        },
+        {
+          "id": "merchant-20-product-2",
+          "name": "ممسحة بمقبض معدني",
+          "price": 340
+        },
+        {
+          "id": "merchant-20-product-3",
+          "name": "طقم علب تخزين 5 قطع",
+          "price": 275
+        },
+        {
+          "id": "merchant-20-product-4",
+          "name": "منظم أدراج",
+          "price": 155
+        }
+      ]
+    }
+  ],
+  "couriers": [
+    {
+      "id": "courier-01",
+      "name": "محمود عبد الرحمن",
+      "phone": "01027456318",
+      "vehicle": "motorbike",
+      "area": "المعادي",
+      "status": "available"
+    },
+    {
+      "id": "courier-02",
+      "name": "أحمد سيد فتحي",
+      "phone": "01148720094",
+      "vehicle": "motorbike",
+      "area": "مدينة نصر",
+      "status": "available"
+    },
+    {
+      "id": "courier-03",
+      "name": "مصطفى كمال الدين",
+      "phone": "01278934450",
+      "vehicle": "motorbike",
+      "area": "مصر الجديدة",
+      "status": "busy"
+    },
+    {
+      "id": "courier-04",
+      "name": "كريم عبد العاطي",
+      "phone": "01551287736",
+      "vehicle": "motorbike",
+      "area": "الزمالك",
+      "status": "available"
+    },
+    {
+      "id": "courier-05",
+      "name": "عمرو حسن الشاذلي",
+      "phone": "01003921554",
+      "vehicle": "bicycle",
+      "area": "المهندسين",
+      "status": "available"
+    },
+    {
+      "id": "courier-06",
+      "name": "يوسف إبراهيم عوض",
+      "phone": "01120983471",
+      "vehicle": "motorbike",
+      "area": "وسط البلد",
+      "status": "busy"
+    },
+    {
+      "id": "courier-07",
+      "name": "طارق منصور سليم",
+      "phone": "01227719083",
+      "vehicle": "motorbike",
+      "area": "شبرا",
+      "status": "available"
+    },
+    {
+      "id": "courier-08",
+      "name": "شريف عادل نصار",
+      "phone": "01064412875",
+      "vehicle": "motorbike",
+      "area": "حلوان",
+      "status": "offline"
+    },
+    {
+      "id": "courier-09",
+      "name": "هشام صلاح الدين",
+      "phone": "01567834210",
+      "vehicle": "motorbike",
+      "area": "6 أكتوبر",
+      "status": "available"
+    },
+    {
+      "id": "courier-10",
+      "name": "وليد رجب السيد",
+      "phone": "01195540632",
+      "vehicle": "bicycle",
+      "area": "الشيخ زايد",
+      "status": "available"
+    },
+    {
+      "id": "courier-11",
+      "name": "سيد عبد الله مرسي",
+      "phone": "01033872146",
+      "vehicle": "motorbike",
+      "area": "التجمع الخامس",
+      "status": "busy"
+    },
+    {
+      "id": "courier-12",
+      "name": "إسلام جمال الدين",
+      "phone": "01284659017",
+      "vehicle": "motorbike",
+      "area": "الهرم",
+      "status": "available"
+    },
+    {
+      "id": "courier-13",
+      "name": "مؤمن طارق عزب",
+      "phone": "01542389761",
+      "vehicle": "motorbike",
+      "area": "فيصل",
+      "status": "available"
+    },
+    {
+      "id": "courier-14",
+      "name": "بلال سمير حنا",
+      "phone": "01077123548",
+      "vehicle": "bicycle",
+      "area": "عين شمس",
+      "status": "busy"
+    },
+    {
+      "id": "courier-15",
+      "name": "رامي نبيل غالي",
+      "phone": "01156902314",
+      "vehicle": "motorbike",
+      "area": "المطرية",
+      "status": "available"
+    },
+    {
+      "id": "courier-16",
+      "name": "أحمد فؤاد الشرقاوي",
+      "phone": "01209517642",
+      "vehicle": "motorbike",
+      "area": "المعادي",
+      "status": "offline"
+    },
+    {
+      "id": "courier-17",
+      "name": "محمد الشحات عبد الهادي",
+      "phone": "01098244705",
+      "vehicle": "motorbike",
+      "area": "مدينة نصر",
+      "status": "available"
+    },
+    {
+      "id": "courier-18",
+      "name": "علي زين العابدين",
+      "phone": "01573410826",
+      "vehicle": "bicycle",
+      "area": "مصر الجديدة",
+      "status": "available"
+    },
+    {
+      "id": "courier-19",
+      "name": "عبد الرحمن ماهر",
+      "phone": "01167230985",
+      "vehicle": "motorbike",
+      "area": "شبرا",
+      "status": "offline"
+    },
+    {
+      "id": "courier-20",
+      "name": "حسام الدين عرفة",
+      "phone": "01245809371",
+      "vehicle": "motorbike",
+      "area": "حلوان",
+      "status": "busy"
+    }
+  ]
+}
