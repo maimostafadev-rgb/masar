@@ -1,8 +1,8 @@
 {
   "project": "مسار - بيانات تجريبية",
-  "version": "2.0",
-  "generated_at": "2026-12-18T15:15:00+02:00",
-  "note": "بيانات وهمية لمشروع مسار التعليمي. أسماء المتاجر والمندوبين وأرقام التليفونات والعناوين كلها خيالية ولا تخص أي شركة أو شخص حقيقي. الأسعار تقديرية لسوق القاهرة في ديسمبر 2026 وليست من متجر حقيقي. المفاتيح إنجليزي، والقيم العربية ما عدا category_key و vehicle و status.",
+  "version": "3.0",
+  "generated_at": "2026-12-24T22:36:00+02:00",
+  "note": "بيانات ديمو وهمية لمشروع مسار التعليمي: 20 تاجر و20 مندوب و80 منتج، كلهم داخل مناطق التسليم الحالية في القاهرة (تاجرين ومندوبين في كل منطقة من المناطق العشر). الأسماء وأرقام التليفونات والعناوين خيالية. location.coordinates بصيغة [lng, lat]. حالة المندوب وlocationUpdatedAt مش مكتوبين هنا؛ seed.js بيضبطهم وقت أول إدخال بس. ممنوع تشغيل الـ seed على إنتاج حقيقي إلا بموافقة صريحة (ALLOW_DEMO_SEED=true).",
   "merchants": [
     {
       "id": "merchant-01",
@@ -12,6 +12,12 @@
       "area": "وسط البلد",
       "address": "24 شارع طلعت حرب، وسط البلد، القاهرة",
       "phone": "0225743311",
+      "location": {
+        "coordinates": [
+          31.2321,
+          30.0414
+        ]
+      },
       "products": [
         {
           "id": "merchant-01-product-1",
@@ -40,9 +46,15 @@
       "name": "مشويات العمدة",
       "category": "مطعم",
       "category_key": "restaurant",
-      "area": "المهندسين",
-      "address": "7 شارع شهاب، المهندسين، الجيزة",
+      "area": "وسط البلد",
+      "address": "18 شارع قصر النيل، وسط البلد، القاهرة",
       "phone": "0233458820",
+      "location": {
+        "coordinates": [
+          31.2339,
+          30.0414
+        ]
+      },
       "products": [
         {
           "id": "merchant-02-product-1",
@@ -74,6 +86,12 @@
       "area": "مدينة نصر",
       "address": "15 شارع عباس العقاد، مدينة نصر، القاهرة",
       "phone": "0226724415",
+      "location": {
+        "coordinates": [
+          31.3302,
+          30.0534
+        ]
+      },
       "products": [
         {
           "id": "merchant-03-product-1",
@@ -105,6 +123,12 @@
       "area": "مصر الجديدة",
       "address": "3 شارع الحجاز، مصر الجديدة، القاهرة",
       "phone": "0226357714",
+      "location": {
+        "coordinates": [
+          31.3262,
+          30.0885
+        ]
+      },
       "products": [
         {
           "id": "merchant-04-product-1",
@@ -136,6 +160,12 @@
       "area": "شبرا",
       "address": "81 شارع شبرا الرئيسي، شبرا، القاهرة",
       "phone": "0222016630",
+      "location": {
+        "coordinates": [
+          31.2498,
+          30.0769
+        ]
+      },
       "products": [
         {
           "id": "merchant-05-product-1",
@@ -167,6 +197,12 @@
       "area": "حلوان",
       "address": "6 شارع راغب، حلوان، القاهرة",
       "phone": "0225562207",
+      "location": {
+        "coordinates": [
+          31.3297,
+          29.8485
+        ]
+      },
       "products": [
         {
           "id": "merchant-06-product-1",
@@ -198,6 +234,12 @@
       "area": "المعادي",
       "address": "47 شارع 9، المعادي، القاهرة",
       "phone": "0225249903",
+      "location": {
+        "coordinates": [
+          31.2625,
+          29.9596
+        ]
+      },
       "products": [
         {
           "id": "merchant-07-product-1",
@@ -229,6 +271,12 @@
       "area": "التجمع الخامس",
       "address": "كايرو بيزنس بلازا، التجمع الخامس، القاهرة",
       "phone": "0228115540",
+      "location": {
+        "coordinates": [
+          31.41,
+          29.9985
+        ]
+      },
       "products": [
         {
           "id": "merchant-08-product-1",
@@ -260,6 +308,12 @@
       "area": "عين شمس",
       "address": "12 شارع أحمد عصمت، عين شمس، القاهرة",
       "phone": "0224841176",
+      "location": {
+        "coordinates": [
+          31.3365,
+          30.13
+        ]
+      },
       "products": [
         {
           "id": "merchant-09-product-1",
@@ -288,9 +342,15 @@
       "name": "بقالة الأمانة",
       "category": "بقالة",
       "category_key": "grocery",
-      "area": "فيصل",
-      "address": "39 شارع الملك فيصل، فيصل، الجيزة",
+      "area": "المعادي",
+      "address": "22 شارع 9، المعادي، القاهرة",
       "phone": "0237712045",
+      "location": {
+        "coordinates": [
+          31.2679,
+          29.9596
+        ]
+      },
       "products": [
         {
           "id": "merchant-10-product-1",
@@ -322,6 +382,12 @@
       "area": "الزمالك",
       "address": "11 شارع البرازيل، الزمالك، القاهرة",
       "phone": "0227358812",
+      "location": {
+        "coordinates": [
+          31.2161,
+          30.0626
+        ]
+      },
       "products": [
         {
           "id": "merchant-11-product-1",
@@ -353,6 +419,12 @@
       "area": "المطرية",
       "address": "25 شارع الحرية، المطرية، القاهرة",
       "phone": "0222526614",
+      "location": {
+        "coordinates": [
+          31.3082,
+          30.115
+        ]
+      },
       "products": [
         {
           "id": "merchant-12-product-1",
@@ -381,9 +453,15 @@
       "name": "تكنو ستور",
       "category": "إلكترونيات وأكسسوارات",
       "category_key": "electronics",
-      "area": "6 أكتوبر",
-      "address": "مول العرب، 6 أكتوبر، الجيزة",
+      "area": "التجمع الخامس",
+      "address": "شارع التسعين الجنوبي، التجمع الخامس، القاهرة",
       "phone": "0238352270",
+      "location": {
+        "coordinates": [
+          31.41,
+          30.0
+        ]
+      },
       "products": [
         {
           "id": "merchant-13-product-1",
@@ -412,9 +490,15 @@
       "name": "عالم الإلكترونيات",
       "category": "إلكترونيات وأكسسوارات",
       "category_key": "electronics",
-      "area": "الشيخ زايد",
-      "address": "3 شارع النخيل، الشيخ زايد، الجيزة",
+      "area": "عين شمس",
+      "address": "40 شارع أحمد عصمت، عين شمس، القاهرة",
       "phone": "0238581194",
+      "location": {
+        "coordinates": [
+          31.3365,
+          30.1315
+        ]
+      },
       "products": [
         {
           "id": "merchant-14-product-1",
@@ -443,9 +527,15 @@
       "name": "أجهزة الشرقاوي",
       "category": "أجهزة منزلية",
       "category_key": "appliances",
-      "area": "الهرم",
-      "address": "62 شارع الهرم، الهرم، الجيزة",
+      "area": "المطرية",
+      "address": "58 شارع الحرية، المطرية، القاهرة",
       "phone": "0235864402",
+      "location": {
+        "coordinates": [
+          31.3136,
+          30.115
+        ]
+      },
       "products": [
         {
           "id": "merchant-15-product-1",
@@ -477,6 +567,12 @@
       "area": "مدينة نصر",
       "address": "9 شارع مصطفى النحاس، مدينة نصر، القاهرة",
       "phone": "0222706638",
+      "location": {
+        "coordinates": [
+          31.3266,
+          30.0579
+        ]
+      },
       "products": [
         {
           "id": "merchant-16-product-1",
@@ -508,6 +604,12 @@
       "area": "مصر الجديدة",
       "address": "18 شارع الميرغني، مصر الجديدة، القاهرة",
       "phone": "0224187735",
+      "location": {
+        "coordinates": [
+          31.3226,
+          30.093
+        ]
+      },
       "products": [
         {
           "id": "merchant-17-product-1",
@@ -539,6 +641,12 @@
       "area": "شبرا",
       "address": "44 شارع الترعة البولاقية، شبرا، القاهرة",
       "phone": "0222034419",
+      "location": {
+        "coordinates": [
+          31.2462,
+          30.0814
+        ]
+      },
       "products": [
         {
           "id": "merchant-18-product-1",
@@ -570,6 +678,12 @@
       "area": "الزمالك",
       "address": "7 شارع 26 يوليو، الزمالك، القاهرة",
       "phone": "0227365510",
+      "location": {
+        "coordinates": [
+          31.2215,
+          30.0641
+        ]
+      },
       "products": [
         {
           "id": "merchant-19-product-1",
@@ -601,6 +715,12 @@
       "area": "حلوان",
       "address": "14 شارع منصور، حلوان، القاهرة",
       "phone": "0225598821",
+      "location": {
+        "coordinates": [
+          31.3369,
+          29.8515
+        ]
+      },
       "products": [
         {
           "id": "merchant-20-product-1",
@@ -632,7 +752,12 @@
       "phone": "01027456318",
       "vehicle": "motorbike",
       "area": "المعادي",
-      "status": "available"
+      "location": {
+        "coordinates": [
+          31.2643,
+          29.9581
+        ]
+      }
     },
     {
       "id": "courier-02",
@@ -640,7 +765,12 @@
       "phone": "01148720094",
       "vehicle": "motorbike",
       "area": "مدينة نصر",
-      "status": "available"
+      "location": {
+        "coordinates": [
+          31.332,
+          30.0534
+        ]
+      }
     },
     {
       "id": "courier-03",
@@ -648,7 +778,12 @@
       "phone": "01278934450",
       "vehicle": "motorbike",
       "area": "مصر الجديدة",
-      "status": "busy"
+      "location": {
+        "coordinates": [
+          31.328,
+          30.0885
+        ]
+      }
     },
     {
       "id": "courier-04",
@@ -656,15 +791,25 @@
       "phone": "01551287736",
       "vehicle": "motorbike",
       "area": "الزمالك",
-      "status": "available"
+      "location": {
+        "coordinates": [
+          31.2161,
+          30.0611
+        ]
+      }
     },
     {
       "id": "courier-05",
       "name": "عمرو حسن الشاذلي",
       "phone": "01003921554",
       "vehicle": "bicycle",
-      "area": "المهندسين",
-      "status": "available"
+      "area": "الزمالك",
+      "location": {
+        "coordinates": [
+          31.2179,
+          30.0611
+        ]
+      }
     },
     {
       "id": "courier-06",
@@ -672,7 +817,12 @@
       "phone": "01120983471",
       "vehicle": "motorbike",
       "area": "وسط البلد",
-      "status": "busy"
+      "location": {
+        "coordinates": [
+          31.2357,
+          30.0429
+        ]
+      }
     },
     {
       "id": "courier-07",
@@ -680,7 +830,12 @@
       "phone": "01227719083",
       "vehicle": "motorbike",
       "area": "شبرا",
-      "status": "available"
+      "location": {
+        "coordinates": [
+          31.248,
+          30.0784
+        ]
+      }
     },
     {
       "id": "courier-08",
@@ -688,23 +843,38 @@
       "phone": "01064412875",
       "vehicle": "motorbike",
       "area": "حلوان",
-      "status": "offline"
+      "location": {
+        "coordinates": [
+          31.3369,
+          29.8485
+        ]
+      }
     },
     {
       "id": "courier-09",
       "name": "هشام صلاح الدين",
       "phone": "01567834210",
       "vehicle": "motorbike",
-      "area": "6 أكتوبر",
-      "status": "available"
+      "area": "التجمع الخامس",
+      "location": {
+        "coordinates": [
+          31.4064,
+          30.0
+        ]
+      }
     },
     {
       "id": "courier-10",
       "name": "وليد رجب السيد",
       "phone": "01195540632",
       "vehicle": "bicycle",
-      "area": "الشيخ زايد",
-      "status": "available"
+      "area": "وسط البلد",
+      "location": {
+        "coordinates": [
+          31.2339,
+          30.0444
+        ]
+      }
     },
     {
       "id": "courier-11",
@@ -712,23 +882,38 @@
       "phone": "01033872146",
       "vehicle": "motorbike",
       "area": "التجمع الخامس",
-      "status": "busy"
+      "location": {
+        "coordinates": [
+          31.41,
+          30.0
+        ]
+      }
     },
     {
       "id": "courier-12",
       "name": "إسلام جمال الدين",
       "phone": "01284659017",
       "vehicle": "motorbike",
-      "area": "الهرم",
-      "status": "available"
+      "area": "عين شمس",
+      "location": {
+        "coordinates": [
+          31.3365,
+          30.1315
+        ]
+      }
     },
     {
       "id": "courier-13",
       "name": "مؤمن طارق عزب",
       "phone": "01542389761",
       "vehicle": "motorbike",
-      "area": "فيصل",
-      "status": "available"
+      "area": "المطرية",
+      "location": {
+        "coordinates": [
+          31.3136,
+          30.115
+        ]
+      }
     },
     {
       "id": "courier-14",
@@ -736,7 +921,12 @@
       "phone": "01077123548",
       "vehicle": "bicycle",
       "area": "عين شمس",
-      "status": "busy"
+      "location": {
+        "coordinates": [
+          31.3311,
+          30.133
+        ]
+      }
     },
     {
       "id": "courier-15",
@@ -744,7 +934,12 @@
       "phone": "01156902314",
       "vehicle": "motorbike",
       "area": "المطرية",
-      "status": "available"
+      "location": {
+        "coordinates": [
+          31.3082,
+          30.1165
+        ]
+      }
     },
     {
       "id": "courier-16",
@@ -752,7 +947,12 @@
       "phone": "01209517642",
       "vehicle": "motorbike",
       "area": "المعادي",
-      "status": "offline"
+      "location": {
+        "coordinates": [
+          31.2643,
+          29.9626
+        ]
+      }
     },
     {
       "id": "courier-17",
@@ -760,7 +960,12 @@
       "phone": "01098244705",
       "vehicle": "motorbike",
       "area": "مدينة نصر",
-      "status": "available"
+      "location": {
+        "coordinates": [
+          31.332,
+          30.0579
+        ]
+      }
     },
     {
       "id": "courier-18",
@@ -768,7 +973,12 @@
       "phone": "01573410826",
       "vehicle": "bicycle",
       "area": "مصر الجديدة",
-      "status": "available"
+      "location": {
+        "coordinates": [
+          31.328,
+          30.093
+        ]
+      }
     },
     {
       "id": "courier-19",
@@ -776,7 +986,12 @@
       "phone": "01167230985",
       "vehicle": "motorbike",
       "area": "شبرا",
-      "status": "offline"
+      "location": {
+        "coordinates": [
+          31.2426,
+          30.0829
+        ]
+      }
     },
     {
       "id": "courier-20",
@@ -784,7 +999,12 @@
       "phone": "01245809371",
       "vehicle": "motorbike",
       "area": "حلوان",
-      "status": "busy"
+      "location": {
+        "coordinates": [
+          31.3315,
+          29.853
+        ]
+      }
     }
   ]
 }

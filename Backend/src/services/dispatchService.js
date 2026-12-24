@@ -1,4 +1,9 @@
+// التوزيع: اختيار أقرب مندوب متاح وحجز العرض بمهلة، مع استرداد آمن
+// عند الرفض أو انتهاء المهلة حتى لا يعلق الطلب أو المندوب.
 const { getDB, runInTransaction } = require('../config/database');
+const { getConfig } = require('../config/env');
+const { STATUS } = require('../utils/orderState');
+const { freshCourierLocation } = require('./courierService');
 const { HttpError } = require('../utils/httpError');
 const { isGizaArea, validateCoordinates } = require('../utils/location');
 
@@ -47,8 +52,9 @@ function distanceInKm(first, second) {
 }
 
 async function findNearestAvailableCourier(order, excludedCourierIds = [], db = getDB()) {
+  excludedCourierIds = [...new Set([...(order.excludedCourierIds || []), ...excludedCourierIds].map(String))];
   const merchant = await db.collection('merchants').findOne({ _id: order.merchantId });
-  const activeStatuses = ['assigned', 'accepted', 'picked_up', 'on_the_way'];
+  const activeStatuses = [STATUS.ASSIGNED, STATUS.ACCEPTED, STATUS.PICKED_UP, STATUS.ON_THE_WAY];
   const activeOrders = await db.collection('orders')
     .find({ status: { $in: activeStatuses } })
     .project({ assignedCourierId: 1 })
@@ -83,17 +89,24 @@ async function findNearestAvailableCourier(order, excludedCourierIds = [], db = 
     .filter((courier) => courier.activeOrderId === undefined)
     .filter((courier) => courier.dispatchClaim === undefined)
     .filter((courier) => courier.releaseReceipt === undefined)
-    .filter((courier) => courier.location?.coordinates || AREA_COORDINATES[courier.area])
     .map((courier) => {
-      const courierCoordinates = courier.location?.coordinates
-        ? toDispatchCoordinates(courier.location.coordinates, 'Courier')
-        : AREA_COORDINATES[courier.area];
+      const live = freshCourierLocation(courier);
+      const storedCoordinates = courier.location?.coordinates;
+      // الموقع الحي الحديث يتقدم على مركز المنطقة؛ الموقع القديم لا يُستخدم
+      // كأنه حي، لكن مركز المنطقة يبقى fallback للديمو والحسابات القديمة.
+      const coordinates = live?.coordinates || (courier.locationUpdatedAt ? null : storedCoordinates);
+      const fallback = AREA_COORDINATES[courier.area];
+      const selected = coordinates || fallback;
+      if (!selected) return null;
       return {
         courier,
-        distanceKm: distanceInKm(pickupCoordinates, courierCoordinates),
+        distanceKm: distanceInKm(pickupCoordinates, toDispatchCoordinates(selected, 'Courier')),
+        locationFresh: Boolean(live),
       };
     })
-    .sort((first, second) => first.distanceKm - second.distanceKm);
+    .filter(Boolean)
+    .sort((first, second) => Number(second.locationFresh) - Number(first.locationFresh)
+      || first.distanceKm - second.distanceKm);
 
   if (!candidates.length) {
     const error = new HttpError(409, 'لا يوجد مندوب متاح حالياً');
@@ -159,11 +172,10 @@ async function assignCourierTransaction({
     dispatchCycle: order.dispatchCycle,
     'pendingEffects.delivery': { $exists: false },
     'pendingEffects.courierRelease': { $exists: false },
-    ...(recoverable
-      ? { dispatchState: 'waiting' }
-      : { dispatchState: { $exists: false } }),
+    dispatchState: 'waiting',
   };
   const assignedAt = new Date();
+  const offerExpiresAt = new Date(assignedAt.getTime() + getConfig().courierOfferTimeoutSeconds * 1000);
 
   // Keep reservation and assignment in one transaction to prevent partial pairs.
   return transactionRunner(async (session) => {
@@ -191,13 +203,16 @@ async function assignCourierTransaction({
       orderFilter,
       {
         $set: {
-          status: 'assigned',
+          status: STATUS.ASSIGNED,
           assignedCourierId: String(courierId),
           assignedAt,
+          offerExpiresAt,
+          offerCourierId: String(courierId),
           dispatchOperationId: operationId,
           updatedAt: assignedAt,
         },
         $unset: { dispatchState: '' },
+        $push: { statusHistory: { status: STATUS.ASSIGNED, role: 'system', actorId: null, at: assignedAt } },
       },
       { session }
     );
@@ -235,8 +250,8 @@ async function dispatchNearestCourier(
     throw new HttpError(404, 'Order not found');
   }
 
-  const excluded = excludedCourierIds.map(String);
-  const recoverable = excluded.length === 0;
+  const excluded = [...new Set([...(order.excludedCourierIds || []), ...excludedCourierIds].map(String))];
+  const recoverable = true;
 
   if (order.status === 'ready' || order.status === 'rejected') {
     const previousStatus = order.status;
@@ -250,10 +265,8 @@ async function dispatchNearestCourier(
       transitionError = error;
     }
     order = await orders.findOne({ _id: orderId });
-    const transitionedByAnotherWorker = order?.status === 'searching_courier'
-      && (recoverable
-        ? order.dispatchState === 'waiting'
-        : order.dispatchState === undefined);
+    const transitionedByAnotherWorker = order?.status === STATUS.SEARCHING_COURIER
+      && order.dispatchState === 'waiting';
     if (transitionError && !transitionedByAnotherWorker) {
       if (order && order.dispatchCycle === expectedCycle
         && ['assigned', 'accepted', 'picked_up', 'on_the_way'].includes(order.status)) {
@@ -278,9 +291,6 @@ async function dispatchNearestCourier(
   }
   if (recoverable && order.dispatchState !== 'waiting') {
     throw new HttpError(409, 'Order is not eligible for dispatch recovery');
-  }
-  if (!recoverable && order.dispatchState !== undefined) {
-    throw new HttpError(409, 'Order is not eligible for rejection reassignment');
   }
 
   const dispatchCycle = Number.isSafeInteger(order.dispatchCycle)
@@ -370,9 +380,65 @@ async function recoverWaitingDispatches(db = getDB(), dependencies = {}) {
   }
 }
 
+
+async function expireStaleOffers(db = getDB(), dependencies = {}) {
+  const now = dependencies.now || new Date();
+  const expired = await db.collection('orders').find({
+    status: STATUS.ASSIGNED,
+    offerExpiresAt: { $lte: now },
+    assignedCourierId: { $ne: null },
+    'pendingEffects.delivery': { $exists: false },
+    'pendingEffects.courierRelease': { $exists: false },
+  }).toArray();
+  let recovered = 0;
+  for (const order of expired) {
+    try {
+      // نثبت الاستبعاد والتحرير قبل إعادة البحث، فلا يرجع العرض لنفس المندوب.
+      const courierId = String(order.assignedCourierId);
+      const operationId = `offer-expiry:${String(order._id)}:${order.dispatchCycle || 0}`;
+      const changed = await db.collection('orders').updateOne(
+        { _id: order._id, status: STATUS.ASSIGNED, assignedCourierId: courierId, offerExpiresAt: { $lte: now } },
+        {
+          $set: {
+            status: STATUS.SEARCHING_COURIER,
+            assignedCourierId: null,
+            offerCourierId: null,
+            offerExpiresAt: null,
+            dispatchState: 'waiting',
+            dispatchCycle: (Number.isSafeInteger(order.dispatchCycle) ? order.dispatchCycle : 0) + 1,
+            updatedAt: now,
+            'pendingEffects.courierRelease': {
+              operationId, orderId: String(order._id), courierId, reason: 'offer_expired',
+            },
+          },
+          $addToSet: { excludedCourierIds: courierId },
+          $push: { statusHistory: { status: STATUS.SEARCHING_COURIER, role: 'system', actorId: null, at: now, reason: 'offer_expired' } },
+        }
+      );
+      if (!changed.modifiedCount) continue;
+      if (dependencies.processPendingOrderEffects) {
+        await dependencies.processPendingOrderEffects(order._id, db);
+      } else {
+        const { processPendingOrderEffects } = require('./orderService');
+        await processPendingOrderEffects(order._id, db);
+      }
+      recovered += 1;
+      try {
+        await dispatchNearestCourier(order._id, dependencies.updateOrderStatus, [courierId], db, dependencies);
+      } catch (error) {
+        if (error.code !== 'NO_AVAILABLE_COURIER') throw error;
+      }
+    } catch (error) {
+      console.error(JSON.stringify({ level: 'error', event: 'offer_expiry_recovery_failed', orderId: String(order._id), message: error.message }));
+    }
+  }
+  return recovered;
+}
+
 module.exports = {
   dispatchNearestCourier,
   findNearestAvailableCourier,
+  expireStaleOffers,
   recoverWaitingDispatches,
   operationIdForDispatch,
 };

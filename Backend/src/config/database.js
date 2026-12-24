@@ -1,3 +1,4 @@
+// اتصال MongoDB والفهارس: الفهارس تحمي التفرّد وتسرّع البحث والاسترداد.
 const { MongoClient } = require('mongodb');
 
 let client;
@@ -22,6 +23,36 @@ async function runInTransaction(callback, clientInstance = client) {
   }
 }
 
+
+async function ensureIndexes(database = db) {
+  if (!database) throw new Error('Database is not connected yet');
+  const indexes = [
+    ['orders', { merchantId: 1, createdAt: -1 }, { name: 'orders_merchant_created' }],
+    ['orders', { assignedCourierId: 1, status: 1, createdAt: -1 }, { name: 'orders_courier_status_created' }],
+    ['orders', { status: 1, dispatchState: 1, createdAt: 1 }, { name: 'orders_dispatch_waiting' }],
+    ['orders', { status: 1, offerExpiresAt: 1 }, { name: 'orders_offer_expiry' }],
+    ['orders', { status: 1, assignedCourierId: 1, deliveredAt: -1 }, { name: 'orders_delivery_statement' }],
+    ['orders', { orderNumber: 1 }, { name: 'unique_order_number', unique: true, partialFilterExpression: { orderNumber: { $type: 'string' } } }],
+    ['orders', { merchantId: 1, idempotencyKey: 1 }, { name: 'unique_merchant_idempotency_key', unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }],
+    ['orders', { trackingTokenHash: 1 }, { name: 'unique_tracking_token_hash', unique: true, partialFilterExpression: { trackingTokenHash: { $type: 'string' } } }],
+    ['ledgerEntries', { occurredAt: -1, type: 1, status: 1 }, { name: 'ledger_statement_filters' }],
+    ['ledgerEntries', { courier: 1, occurredAt: -1 }, { name: 'ledger_courier_occurred' }],
+    ['ledgerEntries', { merchant: 1, occurredAt: -1 }, { name: 'ledger_merchant_occurred' }],
+    ['ledgerEntries', { order: 1, type: 1 }, { name: 'unique_order_ledger_type', unique: true, partialFilterExpression: { order: { $exists: true }, type: { $in: ['order_cash_in', 'courier_payout', 'merchant_settlement', 'platform_commission'] } } }],
+    ['users', { emailNormalized: 1 }, { unique: true, name: 'unique_user_email' }],
+    ['users', { role: 1, profileId: 1 }, { unique: true, name: 'unique_linked_profile_account', partialFilterExpression: { profileId: { $type: 'string' } } }],
+    ['users', { bootstrapKey: 1 }, { unique: true, name: 'unique_initial_admin_bootstrap', partialFilterExpression: { bootstrapKey: 'initial-admin' } }],
+    ['revokedTokens', { expiresAt: 1 }, { expireAfterSeconds: 0, name: 'revoked_tokens_expiry' }],
+    ['rateLimits', { expiresAt: 1 }, { expireAfterSeconds: 0, name: 'shared_rate_limits_expiry' }],
+    ['auditLogs', { createdAt: -1 }, { name: 'audit_logs_created' }],
+    ['auditLogs', { entityType: 1, entityId: 1, createdAt: -1 }, { name: 'audit_logs_entity_created' }],
+    ['couriers', { status: 1, locationUpdatedAt: -1 }, { name: 'couriers_status_location_freshness' }],
+  ];
+  for (const [collection, key, options] of indexes) {
+    await database.collection(collection).createIndex(key, options);
+  }
+}
+
 async function connectDB() {
   if (db) return db;
   if (!process.env.MONGO_URI) {
@@ -33,60 +64,14 @@ async function connectDB() {
   await client.connect();
   db = client.db();
   await db.command({ ping: 1 });
-  await db.collection('orders').createIndex(
-    { status: 1, assignedCourierId: 1, deliveredAt: -1 },
-    { name: 'orders_delivery_statement' }
-  );
-  await db.collection('ledgerEntries').createIndex(
-    { occurredAt: -1, type: 1, status: 1 },
-    { name: 'ledger_statement_filters' }
-  );
-  await db.collection('ledgerEntries').createIndex(
-    { order: 1, type: 1 },
-    {
-      name: 'unique_order_cash_in',
-      unique: true,
-      partialFilterExpression: { order: { $exists: true }, type: 'order_cash_in' },
-    }
-  );
-  await db.collection('users').createIndex(
-    { emailNormalized: 1 },
-    { unique: true, name: 'unique_user_email' }
-  );
-  await db.collection('users').createIndex(
-    { role: 1, profileId: 1 },
-    {
-      unique: true,
-      name: 'unique_linked_profile_account',
-      partialFilterExpression: { profileId: { $type: 'string' } },
-    }
-  );
-  await db.collection('users').createIndex(
-    { bootstrapKey: 1 },
-    {
-      unique: true,
-      name: 'unique_initial_admin_bootstrap',
-      partialFilterExpression: { bootstrapKey: 'initial-admin' },
-    }
-  );
-  await db.collection('orders').createIndex(
-    { trackingTokenHash: 1 },
-    {
-      unique: true,
-      name: 'unique_tracking_token_hash',
-      partialFilterExpression: { trackingTokenHash: { $type: 'string' } },
-    }
-  );
-  await db.collection('revokedTokens').createIndex(
-    { expiresAt: 1 },
-    { expireAfterSeconds: 0, name: 'revoked_tokens_expiry' }
-  );
-  await db.collection('rateLimits').createIndex(
-    { expiresAt: 1 },
-    { expireAfterSeconds: 0, name: 'shared_rate_limits_expiry' }
-  );
+  await ensureIndexes(db);
   console.log('MongoDB connected:', db.databaseName);
   return db;
+}
+
+function getClient() {
+  if (!client) throw new Error('Database client is not connected yet');
+  return client;
 }
 
 function getDB() {
@@ -100,4 +85,4 @@ async function closeDB() {
   db = undefined;
 }
 
-module.exports = { connectDB, getDB, closeDB, runInTransaction };
+module.exports = { connectDB, ensureIndexes, getClient, getDB, closeDB, runInTransaction };

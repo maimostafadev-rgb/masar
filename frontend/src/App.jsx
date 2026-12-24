@@ -1,15 +1,37 @@
+// هيكل التطبيق والتنقل بين الشاشات حسب الدور (تاجر/مندوب/أدمن) وصفحة
+// تتبع العميل العامة. الشاشات الكبيرة منفصلة في components، وهنا بس
+// تسجيل الدخول وإنشاء طلب التاجر وسجل الطلبات وربط المسارات.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import './App.css'
 import './auth.css'
 import AdminDeliverySettings from './components/AdminDeliverySettings'
+import AdminOperations from './components/AdminOperations'
+import CourierDashboard from './components/CourierDashboard'
 import LocationPicker from './components/LocationPicker'
-import { googleMapsNavigationUrl, isValidCoordinates } from './utils/location'
+import StatementPanel from './components/StatementPanel'
+import TrackingMap from './components/TrackingMap'
+import { isValidCoordinates } from './utils/location'
+import {
+  addressLabel,
+  formatMoneyFields,
+  createIdempotencyKey,
+  normalizeListResponse,
+  orderDisplayNumber,
+  orderTotalLabel,
+  paginationLabel,
+  personName,
+  relativeTimeLabel,
+  statusLabel,
+} from './utils/orders'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const TOKEN_KEY = 'masar_access_token'
 
-async function apiRequest(path, options = {}) {
+// كل طلبات الشبكة تعدي من هنا: بنضيف التوكن ونحوّل خطأ الباك إند لرسالة
+// واحدة. apiRequest بترجع data بس، وapiList بترجع الرد كامل عشان
+// القوائم اللي معاها pagination.
+async function apiRequestFull(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...options.headers }
   const token = window.sessionStorage.getItem(TOKEN_KEY)
   if (token) headers.Authorization = `Bearer ${token}`
@@ -18,13 +40,22 @@ async function apiRequest(path, options = {}) {
     headers,
   })
   const result = await response.json().catch(() => ({}))
-  if (!response.ok || !result.ok) {
-    const error = new Error(result.error || 'Something went wrong')
+  if (!response.ok || result.ok === false) {
+    const error = new Error(result.error || 'حدث خطأ غير متوقع')
     error.status = response.status
     error.data = result.data
     throw error
   }
-  return result.data
+  return result
+}
+
+async function apiRequest(path, options = {}) {
+  const result = await apiRequestFull(path, options)
+  return result.data ?? result
+}
+
+function apiList(path, options = {}) {
+  return apiRequestFull(path, options)
 }
 
 function Login({ onLogin, notice }) {
@@ -51,151 +82,110 @@ function Login({ onLogin, notice }) {
     }
   }
 
-  return <main><section className="dashboard auth-panel">
-    <span className="eyebrow">MASAR ACCOUNT</span>
-    <h1>Sign in</h1>
-    <p className="about-copy">Merchant, courier, and administrator accounts only.</p>
+  return <main><section className="dashboard auth-panel" dir="rtl">
+    <span className="eyebrow">حساب مسار</span>
+    <h1>تسجيل الدخول</h1>
+    <p className="about-copy">حسابات التجار والمندوبين والأدمن فقط.</p>
     {notice && <div className="alert error" role="status">{notice}</div>}
     {error && <div className="alert error">{error}</div>}
     <form className="order-form" onSubmit={submit}>
       <div className="form-section">
         <div className="form-grid">
-          <label>Email<input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-          <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          <label>البريد الإلكتروني<input dir="ltr" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+          <label>كلمة المرور<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
         </div>
       </div>
-      <button className="place-order-button" type="submit" disabled={submitting}>{submitting ? 'Signing in…' : 'Sign in'}</button>
+      <button className="place-order-button" type="submit" disabled={submitting}>{submitting ? 'جارٍ تسجيل الدخول…' : 'تسجيل الدخول'}</button>
     </form>
   </section></main>
 }
+
+// صفحة تتبع العميل العامة برابط سري: بتتحدث كل 20 ثانية من غير إعادة
+// تحميل، والخريطة بتعرض بس المواقع اللي الباك إند سمح بيها في الرد
+// (موقع المندوب أثناء الاستلام/الطريق فقط).
+const TRACKING_REFRESH_MS = 20000
 
 function TrackingPage() {
   const { token } = useParams()
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [lastFetchedAt, setLastFetchedAt] = useState(null)
 
   useEffect(() => {
-    apiRequest(`/api/track/${encodeURIComponent(token)}`)
-      .then(setOrder)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
+    let active = true
+    async function load(silent) {
+      try {
+        const result = await apiRequest(`/api/track/${encodeURIComponent(token)}`)
+        if (!active) return
+        setOrder(result)
+        setError('')
+        setLastFetchedAt(Date.now())
+      } catch (err) {
+        if (active && !silent) setError(err.message)
+      } finally {
+        if (active && !silent) setLoading(false)
+      }
+    }
+    load(false)
+    const intervalId = window.setInterval(() => load(true), TRACKING_REFRESH_MS)
+    return () => {
+      active = false
+      window.clearInterval(intervalId)
+    }
   }, [token])
 
-  return <main><section className="dashboard tracking-panel">
-    <span className="eyebrow">ORDER TRACKING</span>
-    <h1>Your delivery</h1>
-    {loading ? <div className="empty-state">Loading tracking information…</div>
-      : error ? <div className="alert error">{error}</div>
-        : <div className="order-card tracking-card">
-          <div className="card-top"><span className="order-number">DELIVERY STATUS</span><StatusBadge status={order.status} /></div>
-          <p className="muted">Last updated: {order.updatedAt ? new Date(order.updatedAt).toLocaleString() : 'Not available'}</p>
-          {order.deliveredAt && <p className="muted">Delivered: {new Date(order.deliveredAt).toLocaleString()}</p>}
-        </div>}
+  const timestamps = order ? [
+    ['تم إنشاء الطلب', order.createdAt],
+    ['استلم المندوب الطلب', order.pickedUpAt],
+    ['المندوب في الطريق', order.onTheWayAt],
+    ['تم التوصيل', order.deliveredAt],
+    ['ألغي الطلب', order.cancelledAt],
+  ].filter(([, value]) => value) : []
+
+  return <main><section className="dashboard tracking-panel" dir="rtl">
+    <span className="eyebrow">تتبع الطلب</span>
+    <h1>طلبك في الطريق إليك</h1>
+    {loading ? <div className="empty-state">جارٍ تحميل بيانات التتبع…</div>
+      : error ? <div className="alert error" role="alert">{error}</div>
+        : order && <>
+          <div className="order-card tracking-card">
+            <div className="card-top">
+              <span className="order-number">طلب {orderDisplayNumber(order)}</span>
+              <StatusBadge status={order.status} />
+            </div>
+            {timestamps.map(([label, value]) => (
+              <div className="order-detail" key={label}>
+                <span>{label}</span>
+                <strong>{new Date(value).toLocaleString('ar-EG')}</strong>
+              </div>
+            ))}
+            {lastFetchedAt && (
+              <p className="muted">آخر تحديث للصفحة: {relativeTimeLabel(lastFetchedAt)}، وبتتحدث تلقائيًا.</p>
+            )}
+          </div>
+          <TrackingMap tracking={order} />
+        </>}
   </section></main>
 }
 
 function StatusBadge({ status }) {
-  const labels = {
-    pending: 'Pending', preparing: 'Preparing', ready: 'Ready',
-    searching_courier: 'Finding a courier', assigned: 'Assigned',
-    accepted: 'Accepted', rejected: 'Rejected', picked_up: 'Picked up',
-    on_the_way: 'On the way', delivered: 'Delivered', cancelled: 'Cancelled',
-  }
-  return <span className={`status status-${status}`}>{labels[status] || status}</span>
+  return <span className={`status status-${status}`}>{statusLabel(status)}</span>
 }
 
 function Home({ user }) {
   const destination = user.role === 'courier'
     ? '/courier'
-    : user.role === 'merchant' ? '/merchant' : '/orders'
-  return <section className="hero">
-    <span className="eyebrow">DELIVERY MANAGEMENT PLATFORM</span>
-    <h1>Every order, <span>on the right route.</span></h1>
-    <p>Masar connects merchants, couriers, customers, and operations in one delivery workflow.</p>
-    <NavLink className="primary-link" to={destination}>Open dashboard <span>→</span></NavLink>
+    : user.role === 'merchant' ? '/merchant'
+    : user.role === 'admin' ? '/admin/operations' : '/orders'
+  return <section className="hero" dir="rtl">
+    <span className="eyebrow">منصة إدارة التوصيل</span>
+    <h1>كل طلب، <span>في مساره الصح.</span></h1>
+    <p>مسار بيربط التجار والمندوبين والعملاء وفريق العمليات في رحلة توصيل واحدة.</p>
+    <NavLink className="primary-link" to={destination}>افتح لوحة التحكم <span>←</span></NavLink>
     <div className="workflow">
-      {['Order created', 'Courier assigned', 'Accepted / Rejected', 'Picked up', 'Delivered'].map((step, index) => <div className="workflow-step" key={step}><b>0{index + 1}</b><span>{step}</span></div>)}
+      {['إنشاء الطلب', 'تكليف المندوب', 'قبول / رفض', 'الاستلام', 'التسليم'].map((step, index) => <div className="workflow-step" key={step}><b>0{index + 1}</b><span>{step}</span></div>)}
     </div>
-  </section>
-}
-
-function CourierDashboard() {
-  const [orders, setOrders] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [busyId, setBusyId] = useState('')
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-
-  const loadOrders = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true)
-    setError('')
-    try {
-      const nextOrders = await apiRequest('/api/orders/available')
-      setOrders((currentOrders) =>
-        JSON.stringify(currentOrders) === JSON.stringify(nextOrders)
-          ? currentOrders
-          : nextOrders
-      )
-    }
-    catch (err) { setError(err.message) }
-    finally { if (!silent) setLoading(false) }
-  }, [])
-
-  useEffect(() => { loadOrders() }, [loadOrders])
-
-  useEffect(() => {
-    // Refresh automatically so newly assigned orders appear without a manual reload.
-    const intervalId = window.setInterval(() => loadOrders(true), 5000)
-    return () => window.clearInterval(intervalId)
-  }, [loadOrders])
-
-  async function respond(orderId, action) {
-    setBusyId(orderId); setError(''); setNotice('')
-    try {
-      const updatedOrder = await apiRequest(`/api/orders/${encodeURIComponent(orderId)}/${action}`, {
-        method: 'PATCH',
-      })
-      setNotice(action === 'accept'
-        ? 'Order accepted successfully.'
-        : updatedOrder.status === 'assigned'
-          ? 'Order rejected and reassigned to another courier.'
-          : 'Order rejected; it is waiting for another available courier.')
-      await loadOrders()
-    } catch (err) { setError(err.message) }
-    finally { setBusyId('') }
-  }
-
-  return <section className="dashboard">
-    <div className="section-heading"><div><span className="eyebrow">COURIER SPACE</span><h1>Available orders</h1><p>Review the orders assigned to you and choose whether to accept or reject each one.</p></div><button className="refresh-button" onClick={() => loadOrders(false)}>↻ Refresh</button></div>
-    {error && <div className="alert error">{error}</div>}
-    {notice && <div className="alert success">{notice}</div>}
-    {loading ? <div className="empty-state">Loading orders…</div> : orders.length === 0 ? <div className="empty-state"><div className="empty-icon">✓</div><h2>You're all caught up</h2><p>There are no orders currently assigned to this courier.</p></div> : <div className="orders-grid">
-      {orders.map((order) => <article className="order-card" key={order._id}>
-        <div className="card-top"><span className="order-number">ORDER #{String(order._id).slice(-6).toUpperCase()}</span><StatusBadge status={order.status} /></div>
-        <h2>{order.customerDetails?.name || 'Customer'}</h2>
-        <p className="muted">{order.customerDetails?.phone || 'No phone provided'}</p>
-        <div className="order-detail"><span>Delivery address</span><strong>{[
-          order.deliveryAddress?.street,
-          order.deliveryAddress?.buildingDetails,
-          order.deliveryAddress?.landmark,
-          order.deliveryAddress?.area || order.deliveryAddress?.city,
-          order.deliveryAddress?.governorate,
-        ].filter(Boolean).join(', ') || 'Not provided'}</strong></div>
-        {googleMapsNavigationUrl(order.deliveryAddress?.location?.coordinates)
-          && <a
-            className="courier-navigation-link"
-            href={googleMapsNavigationUrl(order.deliveryAddress.location.coordinates)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Navigate in Google Maps
-          </a>}
-        <div className="order-detail"><span>Items</span><strong>{order.items?.length || 0} item(s)</strong></div>
-        <div className="order-total">{Number(order.total || 0).toFixed(2)} <small>EGP</small></div>
-        <div className="actions"><button disabled={busyId === order._id} onClick={() => respond(order._id, 'accept')}>Accept order</button><button className="reject" disabled={busyId === order._id} onClick={() => respond(order._id, 'reject')}>Reject</button></div>
-      </article>)}
-    </div>}
   </section>
 }
 
@@ -219,6 +209,10 @@ function MerchantDashboard({ user }) {
   const [quoting, setQuoting] = useState(false)
   const [error, setError] = useState('')
   const [createdOrder, setCreatedOrder] = useState(null)
+  // مفتاح منع تكرار ثابت لمحاولة الإنشاء الحالية: لو الشبكة قطعت وحاولنا
+  // تاني بنفس المفتاح، الباك إند يرجع نفس الطلب بدل ما يعمل طلب مكرر.
+  // بيتجدد بعد النجاح أو أي تغيير جوهري في الطلب.
+  const idempotencyKeyRef = useRef(createIdempotencyKey())
 
   useEffect(() => {
     let active = true
@@ -234,12 +228,19 @@ function MerchantDashboard({ user }) {
       ...current,
       [productId]: Math.max(0, Number(quantity) || 0),
     }))
+    startNewAttempt()
   }
 
-  // Any address change makes the signed price quote stale.
+  // أي تغيير جوهري (منتجات/عميل/عنوان/موقع) يلغي عرض السعر ويبدأ محاولة
+  // إنشاء جديدة بمفتاح منع تكرار جديد، عشان منبعتش بيانات مختلفة بنفس المفتاح.
+  function startNewAttempt() {
+    idempotencyKeyRef.current = createIdempotencyKey()
+  }
+
   function invalidateQuote() {
     setQuote(null)
     setCreatedOrder(null)
+    startNewAttempt()
   }
 
   function currentItems() {
@@ -303,6 +304,7 @@ function MerchantDashboard({ user }) {
     try {
       const order = await apiRequest('/api/orders', {
         method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKeyRef.current },
         body: JSON.stringify({
           customerDetails: { name: customerName, phone: customerPhone },
           deliveryAddress: currentDeliveryAddress(),
@@ -310,9 +312,14 @@ function MerchantDashboard({ user }) {
           quoteToken: quote.quoteToken,
         }),
       })
-      setCreatedOrder(order)
+      // الرد ممكن يكون الطلب نفسه أو { order, trackingUrl, deliveryCode }.
+      const created = order.order
+        ? { ...order.order, trackingUrl: order.trackingUrl, deliveryCode: order.deliveryCode }
+        : order
+      setCreatedOrder(created)
       setQuantities({})
       setQuote(null)
+      startNewAttempt()
     } catch (err) {
       if (err.status === 409 && err.data?.quote) {
         setQuote(err.data.quote)
@@ -323,16 +330,32 @@ function MerchantDashboard({ user }) {
     }
   }
 
+  const merchantStatementPath = useCallback((week) => apiRequest(
+    `/api/merchants/${encodeURIComponent(merchant?._id || merchant?.id || 'me')}/statement?week=${encodeURIComponent(week)}`,
+  ), [merchant?._id, merchant?.id])
+
   return <section className="dashboard">
     <div className="section-heading">
-      <div><span className="eyebrow">MERCHANT SPACE</span><h1>اطلب أوردر جديد</h1><p>اختر المطعم والمنتجات، ثم أدخل بيانات التوصيل.</p></div>
+      <div><span className="eyebrow">مساحة التاجر</span><h1>اطلب أوردر جديد</h1><p>اختر المطعم والمنتجات، ثم أدخل بيانات التوصيل.</p></div>
     </div>
     {error && <div className="alert error">{error}</div>}
-    {createdOrder && <div className="alert success">
-      {createdOrder.status === 'assigned'
-        ? `تم إنشاء الأوردر وتكليف أقرب مندوب بنجاح — رقم: ${String(createdOrder._id).slice(-6).toUpperCase()}`
-        : `تم إنشاء الأوردر، ولا يوجد مندوب متاح حالياً — رقم: ${String(createdOrder._id).slice(-6).toUpperCase()}`}
-      <div><a href={createdOrder.trackingUrl} target="_blank" rel="noreferrer">رابط تتبع العميل</a></div>
+    {createdOrder && <div className="alert success" dir="rtl" role="status">
+      <strong>
+        {createdOrder.status === 'assigned'
+          ? `تم إنشاء الطلب ${orderDisplayNumber(createdOrder)} وتكليف أقرب مندوب.`
+          : `تم إنشاء الطلب ${orderDisplayNumber(createdOrder)}، ولسه بندور على مندوب متاح.`}
+      </strong>
+      {/* كود التسليم بيظهر مرة واحدة عند الإنشاء؛ لازم يوصل للعميل لأنه
+          هيقوله للمندوب مع الصورة لإثبات الاستلام. */}
+      {createdOrder.deliveryCode && (
+        <div className="delivery-code-box">
+          <span>كود تسليم العميل — ابعته للعميل واحتفظ بيه:</span>
+          <strong dir="ltr">{createdOrder.deliveryCode}</strong>
+        </div>
+      )}
+      {createdOrder.trackingUrl && (
+        <div><a href={createdOrder.trackingUrl} target="_blank" rel="noreferrer">رابط تتبع العميل</a></div>
+      )}
     </div>}
       <form ref={formRef} className="order-form" onSubmit={placeOrder}>
         <div className="form-section">
@@ -348,8 +371,8 @@ function MerchantDashboard({ user }) {
         <div className="form-section">
           <h2>بيانات العميل والتوصيل</h2>
           <div className="form-grid">
-            <label>اسم العميل<input required value={customerName} onChange={(event) => setCustomerName(event.target.value)} /></label>
-            <label>رقم الهاتف<input required value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} /></label>
+            <label>اسم العميل<input required value={customerName} onChange={(event) => { setCustomerName(event.target.value); startNewAttempt() }} /></label>
+            <label>رقم الهاتف<input required value={customerPhone} onChange={(event) => { setCustomerPhone(event.target.value); startNewAttempt() }} /></label>
             <label>المحافظة
               <select required value={governorate} onChange={(event) => { setGovernorate(event.target.value); invalidateQuote() }}>
                 <option value="cairo">القاهرة — Cairo Governorate</option>
@@ -380,67 +403,89 @@ function MerchantDashboard({ user }) {
           {quoting ? 'جارٍ حساب المسافة ورسوم التوصيل…' : 'احسب رسوم التوصيل'}
         </button>
         {quote && <div className="order-quote" role="status">
-          <strong>رسوم التوصيل: {quote.deliveryFee.toFixed(2)} EGP</strong>
-          <span>مسافة الطريق: {(quote.distanceMeters / 1000).toFixed(3)} km</span>
+          <strong>رسوم التوصيل: {formatMoneyFields(quote, 'deliveryFeeCents', 'deliveryFee')}</strong>
+          {Number.isFinite(Number(quote.distanceMeters)) && <span>مسافة الطريق: {(quote.distanceMeters / 1000).toFixed(2)} كم</span>}
           <span>تم الحساب من موقع المتجر إلى موقع العميل المحددين.</span>
         </div>}
         <button className="place-order-button" type="submit" disabled={submitting || quoting || !quote}>
-          {submitting ? 'جارٍ تأكيد السعر وإنشاء الأوردر…' : quote ? `تأكيد الطلب — ${quote.deliveryFee.toFixed(2)} EGP` : 'أكد الطلب بعد مراجعة الرسوم'}
+          {submitting ? 'جارٍ تأكيد السعر وإنشاء الأوردر…' : quote ? `تأكيد الطلب — ${formatMoneyFields(quote, 'deliveryFeeCents', 'deliveryFee')}` : 'أكد الطلب بعد مراجعة الرسوم'}
         </button>
       </form>
+      <StatementPanel
+        title="كشف حساب الأسبوع"
+        periodType="week"
+        buildPath={merchantStatementPath}
+      />
   </section>
 }
 
 function About() {
-  return <section className="dashboard"><span className="eyebrow">ABOUT MASAR</span><h1>One connected delivery journey.</h1><p className="about-copy">Masar brings together merchants, couriers, customers, and the operations team. This phase includes courier assignment responses: accept or reject.</p></section>
+  return <section className="dashboard" dir="rtl"><span className="eyebrow">عن مسار</span><h1>رحلة توصيل واحدة متصلة.</h1><p className="about-copy">مسار بيجمع التجار والمندوبين والعملاء وفريق العمليات، من إنشاء الطلب لحد إثبات التسليم بالكود والصورة.</p></section>
 }
 
+// سجل الطلبات المشترك بين الأدوار: بيقرأ قائمة الطلبات مع ترقيم الصفحات
+// وبيتحدث دوريًا. مفيش كود تسليم هنا أبدًا — الكود بيظهر عند الإنشاء بس.
 function OrdersHistory() {
   const [orders, setOrders] = useState([])
+  const [pagination, setPagination] = useState(null)
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   const loadOrders = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
-    setError('')
     try {
-      const nextOrders = await apiRequest('/api/orders')
+      const envelope = await apiList(`/api/orders?page=${page}&limit=50`)
+      const { items, pagination: nextPagination } = normalizeListResponse(envelope)
       setOrders((currentOrders) =>
-        JSON.stringify(currentOrders) === JSON.stringify(nextOrders)
+        JSON.stringify(currentOrders) === JSON.stringify(items)
           ? currentOrders
-          : nextOrders
+          : items
       )
+      setPagination(nextPagination)
+      setError('')
     } catch (err) {
-      setError(err.message)
+      if (!silent) setError(err.message)
     } finally {
       if (!silent) setLoading(false)
     }
-  }, [])
+  }, [page])
 
   useEffect(() => { loadOrders() }, [loadOrders])
 
   useEffect(() => {
-    const intervalId = window.setInterval(() => loadOrders(true), 5000)
+    const intervalId = window.setInterval(() => loadOrders(true), 15000)
     return () => window.clearInterval(intervalId)
   }, [loadOrders])
 
-  return <section className="dashboard">
+  const totalPages = pagination?.totalPages ?? pagination?.pages
+
+  return <section className="dashboard" dir="rtl">
     <div className="section-heading">
-      <div><span className="eyebrow">ORDERS HISTORY</span><h1>جميع الأوردرات</h1><p>الأوردر القديم يبقى ظاهراً؛ إنشاء أوردر جديد يضيفه ولا يحذف الأوردرات السابقة.</p></div>
-      <button className="refresh-button" onClick={() => loadOrders(false)}>↻ Refresh</button>
+      <div><span className="eyebrow">سجل الطلبات</span><h1>جميع الطلبات</h1><p>الطلبات القديمة تفضل ظاهرة؛ إنشاء طلب جديد بيضيفه ولا يحذف اللي قبله.</p></div>
+      <button className="refresh-button" type="button" onClick={() => loadOrders(false)}>تحديث</button>
     </div>
-    {error && <div className="alert error">{error}</div>}
-    {loading ? <div className="empty-state">Loading orders…</div> : orders.length === 0
-      ? <div className="empty-state"><h2>لا توجد أوردرات</h2></div>
+    {error && <div className="alert error" role="alert">{error}</div>}
+    {loading ? <div className="empty-state">جارٍ تحميل الطلبات…</div> : orders.length === 0
+      ? <div className="empty-state"><h2>لا توجد طلبات</h2></div>
       : <div className="orders-grid">
-        {orders.map((order) => <article className="order-card" key={order._id}>
-          <div className="card-top"><span className="order-number">ORDER #{String(order._id).slice(-6).toUpperCase()}</span><StatusBadge status={order.status} /></div>
-          <h2>{order.customerDetails?.name || 'Customer'}</h2>
-          <p className="muted">{order.customerDetails?.phone || 'No phone provided'}</p>
-          <div className="order-detail"><span>المندوب</span><strong>{order.assignedCourierId || 'غير مكلف بعد'}</strong></div>
-          <div className="order-detail"><span>المحصول</span><strong>{Number(order.total || 0).toFixed(2)} EGP</strong></div>
+        {orders.map((order) => <article className="order-card" key={order._id || order.id}>
+          <div className="card-top"><span className="order-number">طلب {orderDisplayNumber(order)}</span><StatusBadge status={order.status} /></div>
+          <h2>{personName(order.customer || order.customerDetails, 'العميل')}</h2>
+          <p className="muted">{order.customer?.phone || order.customerDetails?.phone || ''}</p>
+          <div className="order-detail"><span>المتجر</span><strong>{personName(order.merchant, '—')}</strong></div>
+          <div className="order-detail"><span>عنوان التسليم</span><strong>{addressLabel(order.deliveryAddress)}</strong></div>
+          <div className="order-detail"><span>المندوب</span><strong>{personName(order.courier, '') || order.assignedCourierId || 'غير مكلف بعد'}</strong></div>
+          <div className="order-detail"><span>الإجمالي</span><strong>{orderTotalLabel(order)}</strong></div>
         </article>)}
       </div>}
+    {pagination && (
+      <div className="pagination-bar">
+        <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>السابق</button>
+        <span>{paginationLabel(pagination)}</span>
+        <button type="button" disabled={totalPages != null && page >= totalPages} onClick={() => setPage(page + 1)}>التالي</button>
+      </div>
+    )}
   </section>
 }
 
@@ -473,7 +518,7 @@ function App() {
   }
 
   if (authLoading) {
-    return <div className="app-shell"><main><div className="empty-state">Loading account…</div></main></div>
+    return <div className="app-shell"><main><div className="empty-state">جارٍ تحميل الحساب…</div></main></div>
   }
 
   if (!user) {
@@ -489,7 +534,7 @@ function App() {
       await apiRequest('/api/auth/logout', { method: 'POST' })
       setAuthNotice('')
     } catch (error) {
-      setAuthNotice(`Signed out locally, but server session revocation failed: ${error.message}`)
+      setAuthNotice(`تم تسجيل الخروج محليًا، لكن إلغاء الجلسة على الخادم فشل: ${error.message}`)
     } finally {
       window.sessionStorage.removeItem(TOKEN_KEY)
       setUser(null)
@@ -500,19 +545,21 @@ function App() {
     <header className="site-header">
       <NavLink className="brand" to="/">masar<span>.</span></NavLink>
       <nav>
-        <NavLink to="/">Home</NavLink>
-        {user.role === 'merchant' && <NavLink to="/merchant">اطلب أوردر</NavLink>}
-        {user.role === 'courier' && <NavLink to="/courier">Courier dashboard</NavLink>}
-        {user.role === 'admin' && <NavLink to="/admin/delivery-settings">Delivery settings</NavLink>}
-        <NavLink to="/orders">جميع الأوردرات</NavLink>
+        <NavLink to="/">الرئيسية</NavLink>
+        {user.role === 'merchant' && <NavLink to="/merchant">طلب جديد</NavLink>}
+        {user.role === 'courier' && <NavLink to="/courier">لوحة المندوب</NavLink>}
+        {user.role === 'admin' && <NavLink to="/admin/operations">غرفة العمليات</NavLink>}
+        {user.role === 'admin' && <NavLink to="/admin/delivery-settings">إعدادات التوصيل</NavLink>}
+        <NavLink to="/orders">جميع الطلبات</NavLink>
       </nav>
-      <button className="logout-button" onClick={logout}>Sign out</button>
+      <button className="logout-button" type="button" onClick={logout}>تسجيل الخروج</button>
     </header>
     <main><Routes>
       <Route path="/" element={<Home user={user} />} />
-      <Route path="/merchant" element={user.role === 'merchant' ? <MerchantDashboard user={user} /> : <div className="dashboard"><h1>Not authorized</h1></div>} />
-      <Route path="/courier" element={user.role === 'courier' ? <CourierDashboard /> : <div className="dashboard"><h1>Not authorized</h1></div>} />
-      <Route path="/admin/delivery-settings" element={user.role === 'admin' ? <AdminDeliverySettings apiRequest={apiRequest} /> : <div className="dashboard"><h1>Not authorized</h1></div>} />
+      <Route path="/merchant" element={user.role === 'merchant' ? <MerchantDashboard user={user} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
+      <Route path="/courier" element={user.role === 'courier' ? <CourierDashboard user={user} apiRequest={apiRequest} apiList={apiList} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
+      <Route path="/admin/operations" element={user.role === 'admin' ? <AdminOperations apiRequest={apiRequest} apiList={apiList} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
+      <Route path="/admin/delivery-settings" element={user.role === 'admin' ? <AdminDeliverySettings apiRequest={apiRequest} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
       <Route path="/orders" element={<OrdersHistory />} />
       <Route path="/about" element={<About />} />
       <Route path="*" element={<div className="dashboard"><h1>404 — Page not found</h1><NavLink to="/">Back home</NavLink></div>} />

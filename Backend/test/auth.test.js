@@ -235,7 +235,10 @@ test('missing, malformed, tampered, and expired JWTs are rejected', async () => 
   );
 
   const token = signJwt({ id: new ObjectId(), role: 'admin', profileId: null }, SECRET);
-  const tampered = `${token.slice(0, -1)}${token.endsWith('a') ? 'b' : 'a'}`;
+  const [header, payload, signature] = token.split('.');
+  const signatureBytes = Buffer.from(signature, 'base64url');
+  signatureBytes[0] ^= 0xff;
+  const tampered = `${header}.${payload}.${signatureBytes.toString('base64url')}`;
   assert.equal(verifyJwt(tampered, SECRET), null);
   const expired = signJwt(
     { id: new ObjectId(), role: 'admin', profileId: null },

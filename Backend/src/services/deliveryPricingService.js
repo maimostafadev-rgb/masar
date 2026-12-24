@@ -1,5 +1,8 @@
+// تسعير التوصيل: عرض سعر موقّع قصير العمر. وضع demo صريح لغير الإنتاج فقط،
+// والإنتاج يظل fail-closed لو خدمة الطرق أو ميزانيتها غير مهيأة.
 const crypto = require('crypto');
 const { getDB } = require('../config/database');
+const { getConfig } = require('../config/env');
 const { getJwtSecret } = require('../middleware/auth');
 const { consumeSharedRateLimit } = require('../middleware/loginRateLimit');
 const { HttpError } = require('../utils/httpError');
@@ -139,6 +142,17 @@ async function updatePricingSettings(input, db = getDB()) {
   return { baseFee: settings.baseFee, pricePerKm: settings.pricePerKm };
 }
 
+
+function straightLineDistanceMeters(first, second) {
+  const radians = (degrees) => degrees * Math.PI / 180;
+  const latDelta = radians(second[1] - first[1]);
+  const lngDelta = radians(second[0] - first[0]);
+  const a = Math.sin(latDelta / 2) ** 2
+    + Math.cos(radians(first[1])) * Math.cos(radians(second[1]))
+    * Math.sin(lngDelta / 2) ** 2;
+  return Math.round(6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
 function addressHash(address) {
   return crypto.createHash('sha256')
     .update(JSON.stringify(address))
@@ -204,12 +218,22 @@ async function calculateQuote({
     'Store pickup'
   );
 
-  // Reserve the shared provider budget before making the external request.
-  await authorizeRouting(db);
-  const distanceMeters = await routeDistance(
-    pickupCoordinates,
-    address.location.coordinates
-  );
+  const pricingMode = getConfig().deliveryPricingMode;
+  let distanceMeters;
+  if (pricingMode === 'demo') {
+    // Demo تقدير خط مستقيم للتجربة المحلية فقط، وليس مسافة طريق حقيقية.
+    distanceMeters = straightLineDistanceMeters(
+      pickupCoordinates,
+      address.location.coordinates
+    );
+  } else {
+    // Reserve the shared provider budget before making the external request.
+    await authorizeRouting(db);
+    distanceMeters = await routeDistance(
+      pickupCoordinates,
+      address.location.coordinates
+    );
+  }
   const settings = await getPricingSettings(db);
   const fee = calculateDeliveryFee(distanceMeters, settings);
   const quote = {
@@ -219,6 +243,7 @@ async function calculateQuote({
     pricePerKm: settings.pricePerKm,
     deliveryFee: fee.deliveryFee,
     deliveryFeeCents: Number(fee.deliveryFeeCents),
+    pricingMode,
   };
   const quoteToken = signQuote({
     merchantId: String(merchantId),
@@ -247,6 +272,10 @@ async function confirmQuote({
     throw new HttpError(409, 'Delivery quote expired or changed. Review a new quote before confirming.');
   }
 
+  if (previousQuote.pricingMode === 'demo'
+    && getConfig().deliveryPricingMode !== 'demo') {
+    throw new HttpError(503, 'Demo delivery pricing is disabled');
+  }
   const currentQuote = await calculateQuote({
     merchantId,
     deliveryAddress: address,

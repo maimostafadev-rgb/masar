@@ -54,25 +54,13 @@ test('coordinates must be numeric longitude-latitude pairs within range', () => 
   }
 });
 
-test('Giza merchant and courier seed records remain unchanged and available', () => {
-  const gizaAreas = new Set(['المهندسين', 'فيصل', 'الهرم', '6 أكتوبر', 'الشيخ زايد']);
-  const gizaMerchants = seedData.merchants.filter((merchant) => gizaAreas.has(merchant.area));
-  const gizaCouriers = seedData.couriers.filter((courier) => gizaAreas.has(courier.area));
-
-  assert.deepEqual(gizaMerchants.map((merchant) => merchant.id), [
-    'merchant-02',
-    'merchant-10',
-    'merchant-13',
-    'merchant-14',
-    'merchant-15',
-  ]);
-  assert.deepEqual(gizaCouriers.map((courier) => courier.id), [
-    'courier-05',
-    'courier-09',
-    'courier-10',
-    'courier-12',
-    'courier-13',
-  ]);
+test('demo seed merchants and couriers are all inside Cairo delivery areas', () => {
+  assert.equal(seedData.merchants.length, 20);
+  assert.equal(seedData.couriers.length, 20);
+  for (const record of [...seedData.merchants, ...seedData.couriers]) {
+    assert.ok(record.location?.coordinates, `${record.id} needs coordinates`);
+    assert.doesNotThrow(() => validateCoordinates(record.location.coordinates));
+  }
 });
 
 test('admin location updates persist only validated actual coordinates', async () => {

@@ -1,288 +1,332 @@
+// دفتر الفلوس: كل حركة مالية قيد مستقل بسنتات صحيحة، والتسليم ينشئ
+// قيودًا متوازنة مرة واحدة حتى لا تختلط مستحقات التاجر والمندوب والمنصة.
 const { ObjectId } = require('mongodb');
 const { getDB } = require('../config/database');
+const { HttpError } = require('../utils/httpError');
+const { fromCents, splitOrderMoney, toCents } = require('../utils/money');
+const { getConfig } = require('../config/env');
 
 const LEDGER_TYPES = [
   'order_cash_in',
   'courier_payout',
   'merchant_settlement',
+  'platform_commission',
   'adjustment',
 ];
-
-function isValidDateValue(value) {
-  return value instanceof Date && !Number.isNaN(value.getTime());
-}
+const ORDER_LEDGER_TYPES = LEDGER_TYPES.slice(0, 4);
 
 function asObjectId(value) {
   return ObjectId.isValid(value) ? new ObjectId(value) : null;
 }
 
-async function ensureLedgerIndexes() {
-  const ledger = getDB().collection('ledgerEntries');
+function orderMoney(order) {
+  const config = getConfig();
+  const itemsTotalCents = Number.isSafeInteger(order.itemsTotalCents)
+    ? order.itemsTotalCents
+    : toCents(order.itemsTotal || Math.max(0, Number(order.total || 0) - Number(order.deliveryFee || 0)), 'Items total');
+  const deliveryFeeCents = Number.isSafeInteger(order.deliveryFeeCents)
+    ? order.deliveryFeeCents
+    : toCents(order.deliveryFee || 0, 'Delivery fee');
+  return splitOrderMoney({
+    itemsTotalCents,
+    deliveryFeeCents,
+    commissionPercent: Number.isFinite(order.commissionPercent)
+      ? order.commissionPercent
+      : config.platformCommissionPercent,
+    deliveryFeePayer: order.deliveryFeePayer || config.deliveryFeePayer,
+  });
+}
 
-  await ledger.createIndex(
-    { order: 1, type: 1 },
-    {
-      unique: true,
-      partialFilterExpression: {
-        order: { $exists: true },
-        type: 'order_cash_in',
-      },
-      name: 'unique_order_cash_in',
-    }
-  );
-  await ledger.createIndex({ courier: 1, occurredAt: -1 }, { name: 'courier_occurred' });
-  await ledger.createIndex({ merchant: 1, occurredAt: -1 }, { name: 'merchant_occurred' });
-  await ledger.createIndex({ type: 1, status: 1, occurredAt: -1 }, { name: 'ledger_filters' });
+function ledgerEntry(order, type, amountCents, money, extra = {}) {
+  return {
+    type,
+    order: asObjectId(order._id) || order._id,
+    orderNumber: order.orderNumber || null,
+    courier: order.assignedCourierId ? String(order.assignedCourierId) : null,
+    merchant: order.merchantId ? String(order.merchantId) : null,
+    amountCents,
+    amount: fromCents(amountCents),
+    status: 'pending',
+    finalized: false,
+    moneySnapshot: money,
+    note: `Order ${order.orderNumber || String(order._id)} ${type}`,
+    createdBy: null,
+    occurredAt: order.deliveredAt || new Date(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...extra,
+  };
+}
+
+async function insertLedgerEntry(entry, db) {
+  try {
+    const result = await db.collection('ledgerEntries').insertOne(entry);
+    return { _id: result.insertedId, ...entry };
+  } catch (error) {
+    if (error?.code !== 11000) throw error;
+    return db.collection('ledgerEntries').findOne({ order: entry.order, type: entry.type });
+  }
+}
+
+// التسليم يخلق أربعة قيود: كاش داخل، ومستحق مندوب، ومستحق تاجر، وعمولة.
+// الفهرس الفريد على (order,type) يجعل إعادة الاسترداد آمنة ولا تكرر الفلوس.
+async function createOrderLedgerEntries(order, db = getDB()) {
+  const money = orderMoney(order);
+  const entries = [
+    ledgerEntry(order, 'order_cash_in', money.customerTotalCents, money),
+    ledgerEntry(order, 'courier_payout', -money.courierDueCents, money),
+    ledgerEntry(order, 'merchant_settlement', -money.merchantDueCents, money),
+    ledgerEntry(order, 'platform_commission', -money.commissionCents, money),
+  ];
+  const created = [];
+  for (const entry of entries) created.push(await insertLedgerEntry(entry, db));
+  return created;
 }
 
 async function createOrderCashIn(order, db = getDB()) {
-  const ledger = db.collection('ledgerEntries');
-  // Reuse the unique order entry when delivery recovery runs more than once.
-  const existing = await ledger.findOne({
-    order: asObjectId(order._id) || order._id,
-    type: 'order_cash_in',
-  });
-  if (existing) return existing;
-
-  try {
-    const entry = {
-      type: 'order_cash_in',
-      order: asObjectId(order._id) || order._id,
-      courier: order.assignedCourierId ? String(order.assignedCourierId) : null,
-      merchant: order.merchantId ? String(order.merchantId) : null,
-      amount: Number(order.total),
-      status: 'pending',
-      finalized: false,
-      note: `Cash collected for order ${order.orderNumber || String(order._id)}`,
-      createdBy: null,
-      occurredAt: order.deliveredAt,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-
-    const result = await ledger.insertOne(entry);
-    return { _id: result.insertedId, ...entry };
-  } catch (error) {
-    if (error?.code === 11000) {
-      return ledger.findOne({
-        order: asObjectId(order._id) || order._id,
-        type: 'order_cash_in',
-      });
-    }
-    throw error;
-  }
+  const entries = await createOrderLedgerEntries(order, db);
+  return entries.find((entry) => entry.type === 'order_cash_in');
 }
 
-async function createAdjustment(data, adminId) {
-  if (!Number.isFinite(data.amount) || data.amount === 0) {
-    const error = new Error('Amount must be a non-zero number');
-    error.statusCode = 400;
-    throw error;
-  }
+async function finalizeOrderLedger(orderId, db = getDB()) {
+  await db.collection('ledgerEntries').updateMany(
+    { order: asObjectId(orderId) || orderId, type: { $in: ORDER_LEDGER_TYPES } },
+    { $set: { finalized: true, updatedAt: new Date() } }
+  );
+}
 
+async function createAdjustment(data, adminId, db = getDB()) {
+  const amountCents = Number.isSafeInteger(data.amountCents)
+    ? data.amountCents
+    : Math.round(Number(data.amount) * 100);
+  if (!Number.isSafeInteger(amountCents) || amountCents === 0) {
+    throw new HttpError(400, 'Amount must be a non-zero number');
+  }
+  const occurredAt = data.occurredAt ? new Date(data.occurredAt) : new Date();
+  if (Number.isNaN(occurredAt.getTime())) throw new HttpError(400, 'occurredAt must be a valid date');
+  const note = typeof data.note === 'string' ? data.note.trim() : '';
+  if (note.length > 500) throw new HttpError(400, 'note is too long');
   const entry = {
     type: 'adjustment',
     order: null,
     courier: data.courier ? String(data.courier) : null,
     merchant: data.merchant ? String(data.merchant) : null,
-    amount: data.amount,
+    amountCents,
+    amount: fromCents(amountCents),
     status: data.status === 'settled' ? 'settled' : 'pending',
-    note: typeof data.note === 'string' ? data.note.trim() : '',
+    finalized: true,
+    note,
     createdBy: String(adminId),
-    occurredAt: data.occurredAt ? new Date(data.occurredAt) : new Date(),
+    occurredAt,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
-
-  if (!isValidDateValue(entry.occurredAt)) {
-    const error = new Error('occurredAt must be a valid date');
-    error.statusCode = 400;
-    throw error;
-  }
-
-  const result = await getDB().collection('ledgerEntries').insertOne(entry);
+  const result = await db.collection('ledgerEntries').insertOne(entry);
   return { _id: result.insertedId, ...entry };
 }
 
-async function listLedgerEntries(filters = {}) {
-  const query = {};
+async function listLedgerEntries(filters = {}, db = getDB()) {
+  const query = { finalized: { $ne: false } };
   if (filters.courier) query.courier = String(filters.courier);
   if (filters.merchant) query.merchant = String(filters.merchant);
   if (filters.type) query.type = String(filters.type);
   if (filters.status) query.status = String(filters.status);
-
   if (filters.from || filters.to) {
     query.occurredAt = {};
     if (filters.from) query.occurredAt.$gte = new Date(filters.from);
     if (filters.to) query.occurredAt.$lte = new Date(filters.to);
   }
-
   const page = Math.max(1, Number.parseInt(filters.page || '1', 10) || 1);
   const limit = Math.min(100, Math.max(1, Number.parseInt(filters.limit || '20', 10) || 20));
-  const skip = (page - 1) * limit;
-  const ledger = getDB().collection('ledgerEntries');
-  query.finalized = { $ne: false };
+  const ledger = db.collection('ledgerEntries');
   const [entries, total] = await Promise.all([
-    ledger.find(query).sort({ occurredAt: -1 }).skip(skip).limit(limit).toArray(),
+    ledger.find(query).sort({ occurredAt: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
     ledger.countDocuments(query),
   ]);
-
-  return {
-    entries,
-    pagination: { page, limit, total, pages: Math.ceil(total / limit) },
-  };
+  return { entries, pagination: { page, limit, total, pages: Math.ceil(total / limit) } };
 }
 
 async function settleLedgerEntry(id, settledBy, db = getDB()) {
-  let _id;
-  try {
-    _id = new ObjectId(id);
-  } catch {
-    const error = new Error('Invalid ledger entry id');
-    error.statusCode = 400;
-    throw error;
-  }
-
+  const _id = asObjectId(id);
+  if (!_id) throw new HttpError(400, 'Invalid ledger entry id');
   const ledger = db.collection('ledgerEntries');
   const entry = await ledger.findOne({ _id });
-  if (!entry) {
-    const error = new Error('Ledger entry not found');
-    error.statusCode = 404;
-    throw error;
-  }
-  if (entry.status === 'settled') {
-    const error = new Error('Ledger entry is already settled');
-    error.statusCode = 409;
-    throw error;
-  }
-
+  if (!entry) throw new HttpError(404, 'Ledger entry not found');
+  if (entry.status === 'settled') throw new HttpError(409, 'Ledger entry is already settled');
   const result = await ledger.updateOne(
     { _id, status: 'pending', finalized: { $ne: false } },
-    {
-      $set: {
-        status: 'settled',
-        settledBy: String(settledBy),
-        settledAt: new Date(),
-        updatedAt: new Date(),
-      },
-    }
+    { $set: { status: 'settled', settledBy: String(settledBy), settledAt: new Date(), updatedAt: new Date() } }
   );
   if (!result.modifiedCount) {
     const current = await ledger.findOne({ _id });
-    const error = new Error(
-      !current
-        ? 'Ledger entry not found'
-        : current.finalized === false
-          ? 'Ledger entry finalization is pending'
+    throw new HttpError(
+      current ? 409 : 404,
+      !current ? 'Ledger entry not found'
+        : current.finalized === false ? 'Ledger entry finalization is pending'
           : 'Ledger entry is already settled'
     );
-    error.statusCode = current ? 409 : 404;
-    throw error;
   }
   return ledger.findOne({ _id });
 }
 
-function cairoDateBounds(dateString) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
-    const error = new Error('date must use YYYY-MM-DD');
-    error.statusCode = 400;
-    throw error;
-  }
-
-  const [year, month, day] = dateString.split('-').map(Number);
-  const sample = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-
-  function cairoOffsetMs(instant) {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'Africa/Cairo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(instant);
-    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-    const cairoAsUtc = Date.UTC(
-      Number(values.year),
-      Number(values.month) - 1,
-      Number(values.day),
-      Number(values.hour),
-      Number(values.minute),
-      Number(values.second)
-    );
-    return cairoAsUtc - instant.getTime();
-  }
-
-  const offsetMs = cairoOffsetMs(sample);
-  const start = new Date(Date.UTC(year, month - 1, day, 0, 0, 0) - offsetMs);
-  const end = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999) - offsetMs);
-
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-    const error = new Error('Invalid date');
-    error.statusCode = 400;
-    throw error;
-  }
-
-  return { start, end };
+function cairoOffsetMs(instant) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(instant);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute, values.second)
+    - instant.getTime();
 }
 
-async function getCourierStatement(courierId, date) {
-  const db = getDB();
-  const courier = await db.collection('couriers').findOne({ _id: courierId });
-  if (!courier) {
-    const error = new Error('Courier not found');
-    error.statusCode = 404;
-    throw error;
+function cairoDateBounds(dateString) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString || '')) {
+    throw new HttpError(400, 'date must use YYYY-MM-DD');
   }
+  const [year, month, day] = dateString.split('-').map(Number);
+  const sample = new Date(Date.UTC(year, month - 1, day, 12));
+  if (sample.getUTCFullYear() !== year || sample.getUTCMonth() !== month - 1 || sample.getUTCDate() !== day) {
+    throw new HttpError(400, 'Invalid date');
+  }
+  const offset = cairoOffsetMs(sample);
+  return {
+    start: new Date(Date.UTC(year, month - 1, day) - offset),
+    end: new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999) - offset),
+  };
+}
 
-  const { start, end } = cairoDateBounds(date);
-  const deliveredOrders = await db.collection('orders').find({
-    status: 'delivered',
-    assignedCourierId: String(courierId),
-    deliveredAt: { $gte: start, $lte: end },
-  }).toArray();
+function cairoWeekBounds(weekString) {
+  const match = /^(\d{4})-W(\d{2})$/.exec(weekString || '');
+  if (!match) throw new HttpError(400, 'week must use YYYY-Www');
+  const year = Number(match[1]);
+  const week = Number(match[2]);
+  if (week < 1 || week > 53) throw new HttpError(400, 'Invalid week');
+  // ISO week 1 contains Jan 4; weeks start Monday in Cairo local time.
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const mondayOffset = (jan4.getUTCDay() + 6) % 7;
+  const firstMonday = Date.UTC(year, 0, 4 - mondayOffset);
+  const startDate = new Date(firstMonday + (week - 1) * 7 * 86400000);
+  const endDate = new Date(startDate.getTime() + 6 * 86400000);
+  const format = (date) => date.toISOString().slice(0, 10);
+  return {
+    start: cairoDateBounds(format(startDate)).start,
+    end: cairoDateBounds(format(endDate)).end,
+    week: weekString,
+    from: format(startDate),
+    to: format(endDate),
+  };
+}
 
-  const ledger = db.collection('ledgerEntries');
-  const payoutEntries = await ledger.find({
-    type: 'courier_payout',
-    courier: String(courierId),
+function sumCents(entries, type, status) {
+  return entries
+    .filter((entry) => entry.type === type && (!status || entry.status === status))
+    .reduce((sum, entry) => sum + Math.abs(Number(entry.amountCents ?? Math.round(Number(entry.amount || 0) * 100))), 0);
+}
+
+async function statementEntries(db, filter, start, end) {
+  return db.collection('ledgerEntries').find({
+    ...filter,
+    finalized: { $ne: false },
     occurredAt: { $gte: start, $lte: end },
-  }).toArray();
+  }).sort({ occurredAt: 1 }).toArray();
+}
 
-  const cashCollected = deliveredOrders.reduce(
-    (sum, order) => sum + Number(order.total),
-    0
-  );
-  const courierFee = deliveredOrders.reduce(
-    (sum, order) => sum + Number(order.deliveryFee || 0),
-    0
-  );
-  // Payout entries are negative amounts; settled means settled to the courier.
-  const settledAmount = payoutEntries
-    .filter((entry) => entry.status === 'settled')
-    .reduce((sum, entry) => sum + Math.abs(Number(entry.amount)), 0);
-  const dueToPlatform = cashCollected - courierFee;
-
+async function getCourierStatement(courierId, date, db = getDB()) {
+  const courier = await db.collection('couriers').findOne({ _id: String(courierId) });
+  if (!courier) throw new HttpError(404, 'Courier not found');
+  const { start, end } = cairoDateBounds(date);
+  const [orders, entries] = await Promise.all([
+    db.collection('orders').find({
+      status: 'delivered', assignedCourierId: String(courierId), deliveredAt: { $gte: start, $lte: end },
+    }).toArray(),
+    statementEntries(db, { courier: String(courierId) }, start, end),
+  ]);
+  const cashCollectedCents = sumCents(entries, 'order_cash_in');
+  const courierFeeCents = sumCents(entries, 'courier_payout');
+  const merchantDueCents = sumCents(entries, 'merchant_settlement');
+  const commissionCents = sumCents(entries, 'platform_commission');
+  const settledCents = entries
+    .filter((entry) => entry.type === 'courier_payout' && entry.status === 'settled')
+    .reduce((sum, entry) => sum + Math.abs(Number(entry.amountCents ?? Math.round(Number(entry.amount || 0) * 100))), 0);
+  const dueToPlatformCents = cashCollectedCents - courierFeeCents;
   return {
     courier: { id: String(courier._id), name: courier.name },
     date,
-    ordersCount: deliveredOrders.length,
-    cashCollected,
-    courierFee,
-    dueToPlatform,
-    settled: settledAmount,
-    outstanding: dueToPlatform - settledAmount,
+    ordersCount: orders.length,
+    cashCollectedCents,
+    courierFeeCents,
+    merchantDueCents,
+    commissionCents,
+    dueToPlatformCents,
+    settledCents,
+    outstandingCents: dueToPlatformCents - settledCents,
+    // Legacy EGP fields keep the current frontend readable during migration.
+    cashCollected: fromCents(cashCollectedCents),
+    courierFee: fromCents(courierFeeCents),
+    dueToPlatform: fromCents(dueToPlatformCents),
+    settled: fromCents(settledCents),
+    outstanding: fromCents(dueToPlatformCents - settledCents),
+    entries,
+  };
+}
+
+async function getMerchantStatement(merchantId, { week, from, to } = {}, db = getDB()) {
+  const merchant = await db.collection('merchants').findOne({ _id: String(merchantId) });
+  if (!merchant) throw new HttpError(404, 'Merchant not found');
+  let bounds;
+  if (week) bounds = cairoWeekBounds(week);
+  else if (from && to) {
+    bounds = { start: cairoDateBounds(from).start, end: cairoDateBounds(to).end, from, to };
+    if (bounds.start > bounds.end) throw new HttpError(400, 'from must be before to');
+  } else {
+    throw new HttpError(400, 'week or from/to is required');
+  }
+  const [orders, entries] = await Promise.all([
+    db.collection('orders').find({
+      status: 'delivered', merchantId: String(merchantId),
+      deliveredAt: { $gte: bounds.start, $lte: bounds.end },
+    }).toArray(),
+    statementEntries(db, { merchant: String(merchantId) }, bounds.start, bounds.end),
+  ]);
+  const grossSalesCents = orders.reduce((sum, order) => sum + orderMoney(order).itemsTotalCents, 0);
+  const deliveryFeeCents = orders.reduce((sum, order) => sum + orderMoney(order).deliveryFeeCents, 0);
+  const commissionCents = sumCents(entries, 'platform_commission');
+  const merchantDueCents = sumCents(entries, 'merchant_settlement');
+  const settledCents = sumCents(entries, 'merchant_settlement', 'settled');
+  return {
+    merchant: { id: String(merchant._id), name: merchant.name },
+    week: bounds.week || null,
+    from: bounds.from,
+    to: bounds.to,
+    ordersCount: orders.length,
+    grossSalesCents,
+    deliveryFeeCents,
+    commissionCents,
+    merchantDueCents,
+    settledCents,
+    outstandingCents: merchantDueCents - settledCents,
+    grossSales: fromCents(grossSalesCents),
+    deliveryFee: fromCents(deliveryFeeCents),
+    commission: fromCents(commissionCents),
+    merchantDue: fromCents(merchantDueCents),
+    settled: fromCents(settledCents),
+    outstanding: fromCents(merchantDueCents - settledCents),
+    entries,
   };
 }
 
 module.exports = {
   LEDGER_TYPES,
-  ensureLedgerIndexes,
-  createOrderCashIn,
+  ORDER_LEDGER_TYPES,
+  cairoDateBounds,
+  cairoWeekBounds,
   createAdjustment,
-  listLedgerEntries,
-  settleLedgerEntry,
+  createOrderCashIn,
+  createOrderLedgerEntries,
+  finalizeOrderLedger,
   getCourierStatement,
+  getMerchantStatement,
+  listLedgerEntries,
+  orderMoney,
+  settleLedgerEntry,
 };

@@ -173,7 +173,7 @@ function dispatchStatusUpdater(data) {
       order.dispatchCycle = (Number.isSafeInteger(order.dispatchCycle)
         ? order.dispatchCycle
         : 0) + 1;
-      delete order.dispatchState;
+      order.dispatchState = 'waiting';
     }
     return clone(order);
   };
@@ -575,11 +575,11 @@ test('scanner continues processing eligible orders after one order fails', async
   assert.equal(harness.data.orders[1].status, 'assigned');
 });
 
-test('rejection-triggered dispatch still excludes the rejecting courier and stays unmarked', async () => {
+test('rejection-triggered dispatch excludes the rejecting courier and stays recoverable', async () => {
   const harness = createDispatchHarness({
     orders: [dispatchOrder({
       status: 'rejected',
-      dispatchState: undefined,
+      dispatchState: 'waiting',
       dispatchCycle: 3,
       assignedCourierId: 'courier-rejecting',
     })],
@@ -603,13 +603,14 @@ test('rejection-triggered dispatch still excludes the rejecting courier and stay
 
   assert.equal(result.assignedCourierId, 'courier-next');
   assert.equal(harness.data.orders[0].dispatchCycle, 4);
-  assert.equal(harness.data.orders[0].dispatchState, undefined);
+  assert.equal(harness.data.orders[0].dispatchState, undefined); // assignment clears waiting
+  assert.ok(harness.data.orders[0].offerExpiresAt);
   assert.equal(harness.data.couriers[0].status, 'available');
   assert.equal(harness.data.couriers[0].activeOrderId, undefined);
   assert.equal(harness.data.couriers[1].assignmentOperationId, 'dispatch:order-1:4');
 });
 
-test('initial dispatch adds the waiting marker but rejection requeue does not', async () => {
+test('initial dispatch and rejection requeue both add the waiting marker', async () => {
   const readyHarness = createDispatchHarness({
     orders: [dispatchOrder({ status: 'ready', dispatchState: undefined })],
     couriers: [],
@@ -646,7 +647,7 @@ test('initial dispatch adds the waiting marker but rejection requeue does not', 
   );
   assert.equal(rejectedHarness.data.orders[0].status, 'searching_courier');
   assert.equal(rejectedHarness.data.orders[0].dispatchCycle, 4);
-  assert.equal(rejectedHarness.data.orders[0].dispatchState, undefined);
+  assert.equal(rejectedHarness.data.orders[0].dispatchState, 'waiting');
 });
 
 test('new order with no available courier keeps the existing waiting response shape', async () => {
@@ -689,7 +690,7 @@ test('new order with no available courier keeps the existing waiting response sh
   };
   const result = await createOrder({
     merchantId: 'merchant-01',
-    customerDetails: { name: 'Customer', phone: '123' },
+    customerDetails: { name: 'Customer', phone: '01001234567' },
     deliveryAddress: {
       governorate: 'cairo',
       area: 'وسط البلد',
@@ -827,7 +828,7 @@ test('new orders store only backend-calculated fees and the applied pricing snap
 
   const result = await createOrder({
     merchantId: 'merchant-01',
-    customerDetails: { name: 'Customer', phone: '123', role: 'admin' },
+    customerDetails: { name: 'Customer', phone: '01001234567', role: 'admin' },
     deliveryAddress: {
       governorate: 'cairo',
       area: 'وسط البلد',
@@ -859,8 +860,10 @@ test('new orders store only backend-calculated fees and the applied pricing snap
     baseFee: 30,
     pricePerKm: 5,
     deliveryFee: 35,
+    deliveryFeeCents: 3500,
+    pricingMode: 'routing',
   });
-  assert.deepEqual(insertedOrder.customerDetails, { name: 'Customer', phone: '123' });
+  assert.deepEqual(insertedOrder.customerDetails, { name: 'Customer', phone: '01001234567' });
   assert.deepEqual(result.order, { _id: 'order-1', status: 'assigned' });
 });
 
@@ -890,7 +893,7 @@ test('order insertion does not occur when the route quote fails confirmation', a
   await assert.rejects(
     createOrder({
       merchantId: 'merchant-01',
-      customerDetails: { name: 'Customer', phone: '123' },
+      customerDetails: { name: 'Customer', phone: '01001234567' },
       deliveryAddress: {
         governorate: 'cairo',
         area: 'وسط البلد',

@@ -1,12 +1,16 @@
+// نقطة دخول الباك إند Plain Node: توجيه الطلبات فقط، وقواعد الشغل في services.
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 const http = require('http');
+const crypto = require('crypto');
 const { connectDB, getDB, closeDB } = require('./src/config/database');
 const {
   authenticate,
   getJwtSecret,
   requireRole,
 } = require('./src/middleware/auth');
-const { createMongoLoginRateLimiter } = require('./src/middleware/loginRateLimit');
+const { consumeSharedRateLimit, createMongoLoginRateLimiter } = require('./src/middleware/loginRateLimit');
+const { getConfig, validateStartupEnv } = require('./src/config/env');
+const { ORDER_STATUS, ORDER_STATUS_LABELS } = require('./src/utils/orderState');
 const {
   createLinkedAccount,
   createAdminAccount,
@@ -37,12 +41,30 @@ const {
   listLedgerEntries,
   settleLedgerEntry,
   getCourierStatement,
+  getMerchantStatement,
 } = require('./src/services/ledgerService');
 const { HttpError } = require('./src/utils/httpError');
-const { recoverWaitingDispatches } = require('./src/services/dispatchService');
+const {
+  allowedOrigins,
+  readJsonBody,
+  sendJson,
+  setCorsHeaders,
+  setSecurityHeaders,
+} = require('./src/routes/httpHelpers');
+const { expireStaleOffers, recoverWaitingDispatches } = require('./src/services/dispatchService');
+const {
+  updateCourierAvailability,
+  updateCourierLocation,
+} = require('./src/services/courierService');
+const { deliverOrder, downloadProofPhoto } = require('./src/services/deliveryProofService');
+const {
+  cancelOrderAsAdmin,
+  getOperationsSummary,
+  listOperationsOrders,
+  reassignOrder,
+} = require('./src/services/operationsService');
 
 const PORT = process.env.PORT || 5000;
-const BODY_LIMIT = 1_000_000;
 const OVERSIZED_REQUEST_DRAIN_TIMEOUT_MS = 30_000;
 const COURIER_RESPONSE_FIELDS = [
   '_id',
@@ -62,82 +84,6 @@ function courierResponse(courier) {
       .filter((field) => Object.prototype.hasOwnProperty.call(courier, field))
       .map((field) => [field, courier[field]])
   );
-}
-
-function allowedOrigins() {
-  return (process.env.FRONTEND_ORIGIN || 'http://localhost:5173')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-}
-
-function setCorsHeaders(req, res) {
-  const origin = req.headers.origin;
-  res.setHeader('Vary', 'Origin');
-  if (origin && allowedOrigins().includes(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
-  }
-}
-
-function sendJson(req, res, status, data) {
-  setCorsHeaders(req, res);
-  res.statusCode = status;
-  res.setHeader('Cache-Control', 'no-store');
-  if (status === 204) {
-    res.end();
-    return;
-  }
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.end(JSON.stringify(data));
-}
-
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    // Bound request memory use before collecting the full body.
-    const chunks = [];
-    let bodyBytes = 0;
-    let settled = false;
-    const settle = (callback, value) => {
-      if (settled) return;
-      settled = true;
-      callback(value);
-    };
-
-    req.on('data', (chunk) => {
-      if (settled) return;
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      bodyBytes += buffer.length;
-      if (bodyBytes > BODY_LIMIT) {
-        chunks.length = 0;
-        settle(reject, new HttpError(413, 'Request body too large'));
-        req.resume();
-        return;
-      }
-      chunks.push(buffer);
-    });
-    req.on('end', () => {
-      if (settled) return;
-      const body = Buffer.concat(chunks).toString('utf8');
-      if (!body) return settle(resolve, {});
-      try {
-        settle(resolve, JSON.parse(body));
-      } catch {
-        settle(reject, new HttpError(400, 'Invalid JSON body'));
-      }
-    });
-    req.on('aborted', () => {
-      settle(reject, new HttpError(400, 'Request was aborted'));
-    });
-    req.on('error', (error) => settle(reject, error));
-
-    const contentLength = req.headers['content-length'];
-    if (/^\d+$/.test(contentLength || '') && Number(contentLength) > BODY_LIMIT) {
-      settle(reject, new HttpError(413, 'Request body too large'));
-      req.resume();
-    }
-  });
 }
 
 function trackingUrl(token) {
@@ -178,8 +124,21 @@ function createRequestHandler(overrides = {}) {
     listLedgerEntries,
     settleLedgerEntry,
     getCourierStatement,
+    getMerchantStatement,
+    updateCourierAvailability,
+    updateCourierLocation,
+    deliverOrder,
+    downloadProofPhoto,
+    cancelOrderAsAdmin,
+    getOperationsSummary,
+    listOperationsOrders,
+    reassignOrder,
+    consumeSharedRateLimit,
     ...overrides,
   };
+  if (Object.keys(overrides).length && !overrides.consumeSharedRateLimit) {
+    api.consumeSharedRateLimit = async () => 0;
+  }
   if (!overrides.loginRateLimiter) {
     api.loginRateLimiter = createMongoLoginRateLimiter(api.getDB);
   }
@@ -191,6 +150,17 @@ function createRequestHandler(overrides = {}) {
   }
 
   async function handleRequest(req, res) {
+  const startedAt = Date.now();
+  req.requestId = crypto.randomUUID();
+  res.once('finish', () => {
+    if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) {
+      console.log(JSON.stringify({
+        level: 'info', event: 'http_request', requestId: req.requestId,
+        method: req.method, path: new URL(req.url, 'http://localhost').pathname,
+        status: res.statusCode, durationMs: Date.now() - startedAt,
+      }));
+    }
+  });
   try {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
@@ -202,7 +172,14 @@ function createRequestHandler(overrides = {}) {
 
     if (req.method === 'GET' && path === '/health') {
       await api.getDB().command({ ping: 1 });
-      return sendJson(req, res, 200, { ok: true, database: api.getDB().databaseName });
+      return sendJson(req, res, 200, { ok: true });
+    }
+
+    if (req.method === 'GET' && path === '/api/order-statuses') {
+      return sendJson(req, res, 200, {
+        ok: true,
+        data: ORDER_STATUS.map((status) => ({ status, label: ORDER_STATUS_LABELS[status] })),
+      });
     }
 
     if (req.method === 'POST' && path === '/api/auth/login') {
@@ -245,6 +222,28 @@ function createRequestHandler(overrides = {}) {
           password: body.password,
         }, admin.id);
       return sendJson(req, res, 201, { ok: true, data: account });
+    }
+
+    if (req.method === 'PATCH' && path === '/api/couriers/me/location') {
+      const courier = await authenticatedUser(req, 'courier');
+      const body = await readJsonBody(req);
+      const result = await api.updateCourierLocation(
+        courier.profileId,
+        body.coordinates,
+        api.getDB()
+      );
+      return sendJson(req, res, 200, { ok: true, data: result });
+    }
+
+    if (req.method === 'PATCH' && path === '/api/couriers/me/availability') {
+      const courier = await authenticatedUser(req, 'courier');
+      const body = await readJsonBody(req);
+      const result = await api.updateCourierAvailability(
+        courier.profileId,
+        body.available,
+        api.getDB()
+      );
+      return sendJson(req, res, 200, { ok: true, data: result });
     }
 
     if (req.method === 'GET' && path === '/api/merchants') {
@@ -293,8 +292,48 @@ function createRequestHandler(overrides = {}) {
       return sendJson(req, res, 200, { ok: true, data: result });
     }
 
+    if (req.method === 'GET' && path === '/api/admin/operations/summary') {
+      await authenticatedUser(req, 'admin');
+      const summary = await api.getOperationsSummary(api.getDB());
+      return sendJson(req, res, 200, { ok: true, data: summary });
+    }
+
+    if (req.method === 'GET' && path === '/api/admin/orders') {
+      await authenticatedUser(req, 'admin');
+      const orders = await api.listOperationsOrders({
+        status: url.searchParams.get('status'),
+        delayed: url.searchParams.get('delayed'),
+        unassigned: url.searchParams.get('unassigned'),
+        page: url.searchParams.get('page'),
+        limit: url.searchParams.get('limit'),
+      }, api.getDB());
+      return sendJson(req, res, 200, {
+        ok: true, data: orders, pagination: orders.pagination,
+      });
+    }
+
+    const adminOrderAction = path.match(/^\/api\/admin\/orders\/([^/]+)\/(reassign|cancel)$/);
+    if (req.method === 'POST' && adminOrderAction) {
+      const admin = await authenticatedUser(req, 'admin');
+      const body = await readJsonBody(req);
+      const orderId = decodeURIComponent(adminOrderAction[1]);
+      const order = adminOrderAction[2] === 'reassign'
+        ? await api.reassignOrder(orderId, body.courierId, admin.id, api.getDB())
+        : await api.cancelOrderAsAdmin(orderId, body.reason, admin.id, api.getDB());
+      return sendJson(req, res, 200, { ok: true, data: order });
+    }
+
     const trackingMatch = path.match(/^\/api\/track\/([^/]+)$/);
     if (req.method === 'GET' && trackingMatch) {
+      const retryAfter = await api.consumeSharedRateLimit(
+        Object.keys(overrides).length ? null : api.getDB(),
+        'tracking', req.socket?.remoteAddress || 'unknown',
+        getConfig().trackingRateLimit, 60_000
+      );
+      if (retryAfter) {
+        res.setHeader('Retry-After', String(retryAfter));
+        throw new HttpError(429, 'Too many tracking requests');
+      }
       const order = await api.getOrderByTrackingToken(decodeURIComponent(trackingMatch[1]));
       if (!order) throw new HttpError(404, 'Tracking link is invalid');
       return sendJson(req, res, 200, { ok: true, data: order });
@@ -302,6 +341,15 @@ function createRequestHandler(overrides = {}) {
 
     if (req.method === 'POST' && path === '/api/orders/quote') {
       const merchant = await authenticatedUser(req, 'merchant');
+      const retryAfter = await api.consumeSharedRateLimit(
+        Object.keys(overrides).length ? null : api.getDB(),
+        'quote', merchant.profileId,
+        getConfig().quoteRateLimit, 60_000
+      );
+      if (retryAfter) {
+        res.setHeader('Retry-After', String(retryAfter));
+        throw new HttpError(429, 'Too many quote requests');
+      }
       const body = await readJsonBody(req);
       const quote = await api.quoteOrder(
         merchant.profileId,
@@ -319,11 +367,16 @@ function createRequestHandler(overrides = {}) {
         deliveryAddress: body.deliveryAddress,
         items: body.items,
         quoteToken: body.quoteToken,
+        idempotencyKey: req.headers['idempotency-key'],
       });
-      const { trackingToken, order } = result;
+      const { trackingToken, deliveryCode, order } = result;
       return sendJson(req, res, 201, {
         ok: true,
-        data: { ...order, trackingUrl: trackingUrl(trackingToken) },
+        data: {
+          ...order,
+          ...(trackingToken ? { trackingUrl: trackingUrl(trackingToken) } : {}),
+          ...(deliveryCode ? { deliveryCode } : {}),
+        },
       });
     }
 
@@ -332,14 +385,29 @@ function createRequestHandler(overrides = {}) {
       const orders = await api.listOrders({
         status: 'assigned',
         assignedCourierId: courier.profileId,
+        page: url.searchParams.get('page'),
+        limit: url.searchParams.get('limit'),
       });
-      return sendJson(req, res, 200, { ok: true, data: orders });
+      return sendJson(req, res, 200, {
+        ok: true, data: orders, pagination: orders.pagination,
+      });
     }
 
     if (req.method === 'GET' && path === '/api/orders') {
       const user = await authenticatedUser(req, 'merchant', 'courier', 'admin');
-      const orders = await api.listOrders(orderFilterForUser(user));
-      return sendJson(req, res, 200, { ok: true, data: orders });
+      const status = url.searchParams.get('status');
+      if (status && !ORDER_STATUS.includes(status)) {
+        throw new HttpError(400, 'Invalid order status filter');
+      }
+      const orders = await api.listOrders({
+        ...orderFilterForUser(user),
+        status,
+        page: url.searchParams.get('page'),
+        limit: url.searchParams.get('limit'),
+      });
+      return sendJson(req, res, 200, {
+        ok: true, data: orders, pagination: orders.pagination,
+      });
     }
 
     const decisionMatch = path.match(/^\/api\/orders\/([^/]+)\/(accept|reject)$/);
@@ -351,6 +419,38 @@ function createRequestHandler(overrides = {}) {
         courier.profileId
       );
       return sendJson(req, res, 200, { ok: true, data: order });
+    }
+
+    const deliverMatch = path.match(/^\/api\/orders\/([^/]+)\/deliver$/);
+    if (req.method === 'POST' && deliverMatch) {
+      const courier = await authenticatedUser(req, 'courier');
+      const body = await readJsonBody(
+        req,
+        Math.ceil(getConfig().deliveryProofMaxBytes * 1.4) + 100_000
+      );
+      const order = await api.deliverOrder(
+        decodeURIComponent(deliverMatch[1]),
+        courier.profileId,
+        body,
+        api.getDB()
+      );
+      return sendJson(req, res, 200, { ok: true, data: order });
+    }
+
+    const proofMatch = path.match(/^\/api\/orders\/([^/]+)\/delivery-proof-photo$/);
+    if (req.method === 'GET' && proofMatch) {
+      const user = await authenticatedUser(req, 'merchant', 'courier', 'admin');
+      const order = await api.getOrderById(decodeURIComponent(proofMatch[1]));
+      if (!order || !api.canAccessOrder(user, order)) {
+        throw new HttpError(404, 'Order not found');
+      }
+      const proof = await api.downloadProofPhoto(order, api.getDB());
+      setCorsHeaders(req, res);
+      setSecurityHeaders(res);
+      res.statusCode = 200;
+      res.setHeader('Content-Type', proof.contentType);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.end(proof.buffer);
     }
 
     const statusMatch = path.match(/^\/api\/orders\/([^/]+)\/status$/);
@@ -439,6 +539,21 @@ function createRequestHandler(overrides = {}) {
       return sendJson(req, res, 200, { ok: true, data: entry });
     }
 
+    const merchantStatementMatch = path.match(/^\/api\/merchants\/([^/]+)\/statement$/);
+    if (req.method === 'GET' && merchantStatementMatch) {
+      const user = await authenticatedUser(req, 'admin', 'merchant');
+      const merchantId = decodeURIComponent(merchantStatementMatch[1]);
+      if (user.role === 'merchant' && user.profileId !== merchantId) {
+        throw new HttpError(403, 'You can only read your own statement');
+      }
+      const statement = await api.getMerchantStatement(merchantId, {
+        week: url.searchParams.get('week'),
+        from: url.searchParams.get('from'),
+        to: url.searchParams.get('to'),
+      });
+      return sendJson(req, res, 200, { ok: true, data: statement });
+    }
+
     const statementMatch = path.match(/^\/api\/couriers\/([^/]+)\/statement$/);
     if (req.method === 'GET' && statementMatch) {
       const user = await authenticatedUser(req, 'admin', 'courier');
@@ -517,6 +632,7 @@ function runDispatchRecovery() {
   dispatchRecoveryRunning = true;
   dispatchRecoveryPromise = (async () => {
     try {
+      await expireStaleOffers();
       await recoverWaitingDispatches();
     } catch (error) {
       console.error('Dispatch recovery scan failed:', {
@@ -531,6 +647,7 @@ function runDispatchRecovery() {
 }
 
 async function start() {
+  validateStartupEnv();
   getJwtSecret();
   await connectDB();
   await Promise.all([runOrderEffectRecovery(), runDispatchRecovery()]);
