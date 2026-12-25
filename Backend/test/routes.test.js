@@ -110,7 +110,7 @@ test('order creation requires merchant auth and ignores client merchant identity
         deliveryFee: 0.01,
         distanceKm: 0,
         quoteToken: 'signed-quote',
-        customerDetails: { name: 'Customer', phone: '123' },
+        customerDetails: { name: 'Customer', phone: '01001234567' },
         items: [],
       }),
     });
@@ -303,7 +303,7 @@ test('changed delivery quote is returned for reconfirmation without creating the
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        customerDetails: { name: 'Customer', phone: '123' },
+        customerDetails: { name: 'Customer', phone: '01001234567' },
         deliveryAddress: {},
         items: [],
         quoteToken: 'old-quote',
@@ -348,7 +348,7 @@ test('courier identity comes from JWT, not query or body fields', async () => {
       { headers: { Authorization: 'Bearer courier-token' } }
     );
     assert.equal(available.response.status, 200);
-    assert.deepEqual(filter, { status: 'assigned', assignedCourierId: 'courier-02' });
+    assert.deepEqual(filter, { status: 'assigned', assignedCourierId: 'courier-02', page: null, limit: null });
 
     const update = await request(baseUrl, '/api/orders/order-3/status', {
       method: 'PATCH',

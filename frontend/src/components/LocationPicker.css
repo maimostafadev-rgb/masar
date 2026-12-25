@@ -1,6 +1,9 @@
-/* A fixed map height keeps the picker usable inside the order form. */
+/* تنسيقات منتقي الموقع: ارتفاع ثابت للخريطة عشان تبقى مريحة جوه النموذج
+   وعلى الموبايل، وحالة التأكيد اليدوي للعنوان. */
+
 .location-picker {
   margin-top: 18px;
+  text-align: right;
 }
 
 .location-picker h3 {
@@ -13,23 +16,47 @@
 .location-status {
   color: #65736b;
   font-size: 12px;
-  line-height: 1.6;
-}
-
-.location-gps-button {
-  margin-bottom: 12px;
+  line-height: 1.7;
 }
 
 .location-map {
   height: 340px;
-  width: 100%;
-  border: 1px solid #dce5dd;
-  border-radius: 8px;
-  overflow: hidden;
-  z-index: 0;
 }
 
 .location-status.selected {
   color: #267047;
   font-weight: 700;
+}
+
+/* الإحداثيات معلومة ثانوية صغيرة للمراجعة، مش هي الأساس في الواجهة. */
+.location-coords {
+  display: inline-block;
+  margin-inline-start: 8px;
+  color: #8a958e;
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.confirm-address {
+  width: 100%;
+  min-height: 44px;
+  border: 1px dashed #b9cdbd;
+  border-radius: 8px;
+  background: #f5fbf6;
+  color: #294e41;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 10px 14px;
+}
+
+.confirm-address.done {
+  border-style: solid;
+  background: #e8f5ec;
+  color: #267047;
+}
+
+@media (max-width: 700px) {
+  .location-map {
+    height: 280px;
+  }
 }

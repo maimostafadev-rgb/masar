@@ -12,6 +12,60 @@ Node.js native HTTP server and the official MongoDB Node.js Driver. Express and 
 
 The initial-admin script does not accept a public registration request and does not echo the entered password. Admin credentials can then provision accounts for existing merchant/courier records and additional Admin accounts through the protected API. Initial bootstrap is protected by a unique partial index on the bootstrap marker; it does not restrict authorized Admin account creation. Passwords must be between 12 and 72 bytes.
 
+## Configuration (`Backend/.env`)
+
+Copy `.env.example` to `.env` and fill in your own values. The real `.env`
+contains secrets (`MONGO_URI`, `JWT_SECRET`, the OpenRouteService key): never
+commit it, never send it to anyone, and keep `node_modules` out of Git.
+
+| Variable | Default / placeholder | Purpose |
+| --- | --- | --- |
+| `NODE_ENV` | `development` | `production` only on a real server; also arms the seed guard |
+| `ALLOW_DEMO_SEED` | `false` | Explicit opt-in required to seed demo data in production |
+| `MONGO_URI` | `mongodb://127.0.0.1:27017/masar` | MongoDB connection string |
+| `PORT` | `5000` | API port |
+| `FRONTEND_ORIGIN`, `PUBLIC_APP_URL` | `http://localhost:5173` | Allowed frontend origin / public app URL for tracking links |
+| `JWT_SECRET` | *(empty — generate your own)* | JWT signing secret, at least 32 random bytes |
+| `JWT_EXPIRES_IN_SECONDS` | `3600` | Token lifetime |
+| `OPENROUTESERVICE_API_KEY` | *(empty)* | Road-routing key, backend only |
+| `OPENROUTESERVICE_GLOBAL_BUDGET`, `OPENROUTESERVICE_BUDGET_WINDOW_MS` | *(empty)* | Provider request budget; leave empty until the real quota is verified (see routing note below) |
+| `DELIVERY_PRICING_MODE` | `routing` | `routing` = real road distance; `demo` = straight-line estimate, explicit non-production use only, never in production |
+| `COURIER_OFFER_TIMEOUT_SECONDS` | `60` | Courier offer acceptance window before dispatch moves on |
+| `COURIER_LOCATION_MAX_AGE_SECONDS` | `120` | Courier location older than this is not dispatchable |
+| `PLATFORM_COMMISSION_PERCENT` | `10` | Platform commission, % of merchandise subtotal |
+| `DELIVERY_FEE_PAYER` | `customer` | `customer` or `merchant` pays the delivery fee |
+| `OPERATIONS_DELAY_MINUTES` | `45` | Active order older than this is flagged delayed |
+| `DELIVERY_PROOF_MAX_BYTES` | `2097152` | Max proof image size, decoded bytes (2 MiB) |
+| `DELIVERY_CODE_MAX_ATTEMPTS` | `5` | Wrong delivery-code attempts before proof locks |
+| `TRACKING_RATE_LIMIT` | `120` | Public tracking requests per IP per minute |
+| `QUOTE_RATE_LIMIT` | `60` | Quote requests per IP per minute |
+
+The business defaults above (10% commission, customer pays delivery, 60-second
+courier offer) are the currently agreed starting values and are meant to be
+tuned in `.env`, not in code.
+
+## Demo seed (`npm run seed`)
+
+Seeds fictional data from `src/data/seedData.json` (JSON has no comments, so
+its rules live here): 20 merchants, 20 couriers, 80 products — two merchants
+and two couriers in each of the ten current Cairo delivery areas, every one
+with `location.coordinates` in `[lng, lat]` order. Names, phones, addresses,
+and coordinates are invented demo values.
+
+- Production guard: the seed refuses to run with `NODE_ENV=production`
+  unless `ALLOW_DEMO_SEED=true` is set explicitly (bilingual error message).
+- Re-running is safe: profile/catalog fields are refreshed with `$set`, while
+  operational fields are `$setOnInsert` only — courier `status`, `location`,
+  `locationUpdatedAt`, and merchant pickup `location` are never overwritten.
+  A courier starts `available` with `locationUpdatedAt = now` at first insert
+  and must send real location updates after that; re-seeding does not revive
+  a stale courier or reset a `busy` one.
+- Areas and coordinates are validated before connecting (Cairo areas only,
+  `[lng, lat]` inside approximate Cairo bounds), so bad seed data fails fast.
+- The pure helpers (`assertSeedAllowed`, `validateSeedData`,
+  `buildSeedOperations`) are exported from `src/seed.js` and can be unit
+  tested without a database or secrets; importing the file does not connect.
+
 ## Authentication endpoints
 - `POST /api/auth/login` — authenticate an existing merchant, courier, or admin account.
 - `GET /api/auth/me` — get the current account and its linked profile.
@@ -60,10 +114,108 @@ The Cairo-only rule checks the submitted governorate and area labels. It does no
 
 Frontend tests use Vitest. Backend routing tests mock OpenRouteService and do not make real API requests. A valid API key is required for local manual routing, but real API tests require separate authorization.
 
+## Courier, proof, and operations endpoints (current-phase contracts)
+
+These are the agreed contracts for this phase; an endpoint is only "done"
+once its implementation and tests pass — do not assume a documented contract
+is already live.
+
+- `PATCH /api/couriers/me/location` — courier-only; body
+  `{ "location": { "coordinates": [lng, lat] } }`. Updates the linked
+  courier's position and `locationUpdatedAt` server-side.
+- `PATCH /api/couriers/me/availability` — courier-only; body
+  `{ "status": "available" }` or `{ "status": "offline" }`. `busy` is
+  server-controlled (set by dispatch, cleared on delivery/cancel) and is
+  rejected if sent by the client. Dispatch only offers orders to couriers who
+  are `available` with a location at most `COURIER_LOCATION_MAX_AGE_SECONDS`
+  old, and each offer expires after `COURIER_OFFER_TIMEOUT_SECONDS`.
+- `POST /api/orders/:id/deliver` — assigned courier only; body
+  `{ "deliveryCode": "123456", "proofImageBase64": "…" }` (image optional,
+  decoded size at most `DELIVERY_PROOF_MAX_BYTES`, image content types only).
+  A correct code finalizes delivery through the same durable-effects path as
+  the status transition; wrong codes increment an attempt counter and lock
+  proof entry at `DELIVERY_CODE_MAX_ATTEMPTS`, after which operations must
+  intervene. The code is stored hashed/never returned by tracking.
+- `GET /api/admin/operations/summary` — admin-only counts by status plus delayed
+  orders (active longer than `OPERATIONS_DELAY_MINUTES`), unassigned orders,
+  and available/stale couriers.
+- `GET /api/admin/orders?status=…&delayed=true` — admin-only operations
+  list with the same filters the summary counts.
+- `POST /api/admin/orders/:id/reassign` — admin-only; body
+  `{ "courierId": "courier-07", "reason": "…" }`, `courierId` optional (omit
+  to release the current courier and restart automatic nearest search).
+  Rejected for delivered/cancelled orders; records actor, previous courier,
+  and reason.
+- `POST /api/admin/orders/:id/cancel` — admin-only; body
+  `{ "reason": "…" }`. Rejected for delivered orders; releases any reserved
+  courier and records actor and reason. Cash/ledger effects follow the
+  existing ledger rules — cancelling never rewrites historical ledger rows.
+- `GET /api/merchants/:id/statement?week=YYYY-Www` — admin or
+  the matching merchant. Returns per-day rows and week totals: merchandise
+  gross, platform commission (`PLATFORM_COMMISSION_PERCENT` of subtotal),
+  delivery fees (and who paid them, per `DELIVERY_FEE_PAYER`), cash
+  collected, adjustments, and net payable.
+
+Example — delivery proof:
+
+```http
+POST /api/orders/order-123/deliver
+Authorization: Bearer <token>
+Idempotency-Key: proof-order-123-attempt-1
+Content-Type: application/json
+
+{ "deliveryCode": "123456" }
+```
+
+```json
+{ "ok": true, "data": { "orderId": "order-123", "status": "delivered",
+  "deliveredAt": "2026-12-24T20:30:00.000Z" } }
+```
+
+Example — operations summary (shape only):
+
+```json
+{ "ok": true, "data": { "byStatus": { "pending": 2, "on_the_way": 5 },
+  "delayed": 1, "unassigned": 2,
+  "couriers": { "available": 6, "busy": 5, "offline": 3, "staleLocation": 2 } } }
+```
+
+### Idempotency
+
+`POST /api/orders`, delivery proof, reassign, and cancel accept an
+`Idempotency-Key` header. The server stores the key with a hash of the
+request body and the resulting response: a retry with the same key and body
+returns the original result (no duplicate order/effect), while the same key
+with a different body returns `409`. Clients should generate one key per user
+action and reuse it only for retries of that same action.
+
+### Tracking privacy and rate limits
+
+`GET /api/track/:token` returns only delivery status, status timestamps, and
+— while `picked_up`/`on_the_way` — an approximate courier position (rounded
+coordinates, omitted when the location is stale). It never returns the
+customer's phone or address details, merchant/courier phone numbers, prices,
+or the delivery code. Tracking is limited to `TRACKING_RATE_LIMIT` requests
+per IP per minute and quotes to `QUOTE_RATE_LIMIT`, using the same shared
+MongoDB counter approach as login limiting.
+
+### Demo pricing mode
+
+`DELIVERY_PRICING_MODE=routing` is the normal mode described below.
+`DELIVERY_PRICING_MODE=demo` is an explicit opt-in for local/demo use without
+a routing key: quotes use a straight-line distance estimate, responses and
+order pricing snapshots are marked demo-priced, and the mode must never be
+enabled in production. Demo fees are for demonstrating the flow, not for
+charging anyone.
+
 ## Ledger endpoints
 - `GET /api/ledger` — authenticated, filtered entries; merchant/courier results are scoped to their profile.
 - `POST /api/ledger/adjustment` — admin-only adjustment.
 - `PATCH /api/ledger/:id/settle` — admin-only settlement.
 - `GET /api/couriers/:id/statement?date=YYYY-MM-DD` — admin or the matching courier.
 
-Run backend tests with `npm test`.
+Run backend tests with `npm test`. GitHub Actions
+(`.github/workflows/ci.yml`) runs `npm ci` + `npm test` for the backend and
+`npm ci` + test + build + lint for the frontend on Node 20.19 and 22, with npm
+caching per lockfile and `permissions: contents: read`. CI never seeds or
+connects to a real database.

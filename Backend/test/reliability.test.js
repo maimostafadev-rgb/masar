@@ -104,7 +104,21 @@ function createMemoryDb(initial = {}) {
         for (const [path, amount] of Object.entries(update.$inc || {})) {
           assignPath(document, path, (pathValue(document, path) || 0) + amount);
         }
+        for (const [path, value] of Object.entries(update.$push || {})) {
+          const current = pathValue(document, path) || [];
+          assignPath(document, path, [...current, clone(value)]);
+        }
         return { matchedCount: 1, modifiedCount: 1 };
+      },
+      async updateMany(filter, update) {
+        let modifiedCount = 0;
+        for (const document of records.filter((item) => matches(item, filter))) {
+          for (const [path, value] of Object.entries(update.$set || {})) {
+            assignPath(document, path, value);
+          }
+          modifiedCount += 1;
+        }
+        return { matchedCount: modifiedCount, modifiedCount };
       },
       async insertOne(document) {
         if (name === 'ledgerEntries'
@@ -187,15 +201,15 @@ function deliveryDb() {
 test('concurrent delivery transitions create one cash-in and release the assigned courier', async () => {
   const db = deliveryDb();
   const attempts = await Promise.allSettled([
-    updateOrderStatus('order-1', 'delivered', 'courier', 'courier-1', undefined, db),
-    updateOrderStatus('order-1', 'delivered', 'courier', 'courier-1', undefined, db),
+    updateOrderStatus('order-1', 'delivered', 'courier', 'courier-1', undefined, db, { deliveryProofVerified: true }),
+    updateOrderStatus('order-1', 'delivered', 'courier', 'courier-1', undefined, db, { deliveryProofVerified: true }),
   ]);
 
   assert.equal(attempts.filter((result) => result.status === 'fulfilled').length, 1);
   assert.equal(db.data.orders[0].status, 'delivered');
   assert.equal(db.data.orders[0].paymentStatus, 'paid');
-  assert.equal(db.data.ledgerEntries.length, 1);
-  assert.equal(db.data.ledgerEntries[0].finalized, true);
+  assert.equal(db.data.ledgerEntries.length, 4);
+  assert.ok(db.data.ledgerEntries.every((entry) => entry.finalized));
   assert.equal(db.data.couriers[0].status, 'available');
   assert.equal(db.data.couriers[0].activeOrderId, undefined);
   assert.equal(db.data.orders[0].pendingEffects.delivery, undefined);
@@ -207,17 +221,17 @@ test('delivery recovery completes after a failure between ledger insertion and o
   db.failures.beforeDeliveredUpdate = true;
 
   await assert.rejects(
-    updateOrderStatus('order-1', 'delivered', 'courier', 'courier-1', undefined, db),
+    updateOrderStatus('order-1', 'delivered', 'courier', 'courier-1', undefined, db, { deliveryProofVerified: true }),
     /injected order-write failure/
   );
   assert.equal(db.data.orders[0].status, 'on_the_way');
-  assert.equal(db.data.ledgerEntries.length, 1);
-  assert.equal(db.data.ledgerEntries[0].finalized, false);
+  assert.equal(db.data.ledgerEntries.length, 4);
+  assert.ok(db.data.ledgerEntries.every((entry) => !entry.finalized));
 
   await recoverPendingOrderEffects(db);
   assert.equal(db.data.orders[0].status, 'delivered');
-  assert.equal(db.data.ledgerEntries.length, 1);
-  assert.equal(db.data.ledgerEntries[0].finalized, true);
+  assert.equal(db.data.ledgerEntries.length, 4);
+  assert.ok(db.data.ledgerEntries.every((entry) => entry.finalized));
   assert.equal(db.data.couriers[0].status, 'available');
 });
 

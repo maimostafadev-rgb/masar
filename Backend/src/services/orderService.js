@@ -1,10 +1,16 @@
+// خدمة الطلبات: إنشاء الطلب وتغيير حالته وتتبعه وتسليمه. قواعد الحالة
+// من orderState، والمال بالسنتات، وإثبات التسليم شرط قبل قيد الكاش.
 const crypto = require('crypto');
 const { ObjectId } = require('mongodb');
 const { getDB } = require('../config/database');
 const { validateOrder } = require('../models/Order');
-const { canUpdateOrderStatus } = require('../utils/orderState');
+const { STATUS, canUpdateOrderStatus } = require('../utils/orderState');
+const { getConfig } = require('../config/env');
+const { fromCents, splitOrderMoney, toCents } = require('../utils/money');
+const { freshCourierLocation } = require('./courierService');
+const { writeAuditLog } = require('./auditService');
 const { dispatchNearestCourier } = require('./dispatchService');
-const { createOrderCashIn } = require('./ledgerService');
+const { createOrderLedgerEntries, finalizeOrderLedger } = require('./ledgerService');
 const { HttpError } = require('../utils/httpError');
 const {
   calculateQuote,
@@ -20,16 +26,52 @@ function hashTrackingToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+
+function createDeliveryCode() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+function hashDeliveryCode(code) {
+  return crypto.createHash('sha256').update(String(code)).digest('hex');
+}
+
+function createOrderNumber(now = new Date()) {
+  const date = now.toISOString().slice(0, 10).replaceAll('-', '');
+  return `MSR-${date}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
+function statusHistoryEntry(status, role, actorId, reason) {
+  return { status, role, actorId: actorId ? String(actorId) : null, at: new Date(), ...(reason ? { reason } : {}) };
+}
+
 function asMongoId(id) {
   return ObjectId.isValid(id) && String(new ObjectId(id)) === String(id)
     ? new ObjectId(id)
     : id;
 }
 
-function calculateTotals(items, deliveryFee = 0) {
-  const itemsTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const fee = Number.isFinite(deliveryFee) && deliveryFee >= 0 ? deliveryFee : 0;
-  return { itemsTotal, deliveryFee: fee, total: itemsTotal + fee };
+function calculateTotals(items, deliveryFee = 0, deliveryFeeCents) {
+  const config = getConfig();
+  const itemsTotalCents = items.reduce(
+    (sum, item) => sum + toCents(item.price, 'Item price') * item.quantity,
+    0
+  );
+  const feeCents = Number.isSafeInteger(deliveryFeeCents)
+    ? deliveryFeeCents
+    : toCents(deliveryFee || 0, 'Delivery fee');
+  const money = splitOrderMoney({
+    itemsTotalCents,
+    deliveryFeeCents: feeCents,
+    commissionPercent: config.platformCommissionPercent,
+    deliveryFeePayer: config.deliveryFeePayer,
+  });
+  return {
+    ...money,
+    itemsTotal: fromCents(money.itemsTotalCents),
+    deliveryFee: fromCents(money.deliveryFeeCents),
+    total: fromCents(money.customerTotalCents),
+    totalCents: money.customerTotalCents,
+  };
 }
 
 function priceOrderItems(products, submittedItems) {
@@ -37,10 +79,11 @@ function priceOrderItems(products, submittedItems) {
     throw new HttpError(400, 'At least one item is required');
   }
 
+  if (submittedItems.length > 50) throw new HttpError(400, 'An order cannot contain more than 50 items');
   const submittedProductIds = new Set();
   return submittedItems.map((item) => {
     if (!item || typeof item.productId !== 'string' || !item.productId.trim()
-      || !Number.isInteger(item.quantity) || item.quantity < 1) {
+      || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 100) {
       throw new HttpError(400, 'Each item needs a valid productId and positive integer quantity');
     }
     if (submittedProductIds.has(item.productId)) {
@@ -68,6 +111,23 @@ async function createOrder(data = {}, dependencies = {}) {
   const confirmDeliveryQuote = dependencies.confirmQuote || confirmQuote;
   const updateStatus = dependencies.updateOrderStatus || updateOrderStatus;
   const dispatch = dependencies.dispatchNearestCourier || dispatchNearestCourier;
+  const idempotencyKey = typeof data.idempotencyKey === 'string'
+    ? data.idempotencyKey.trim()
+    : '';
+  if (data.idempotencyKey !== undefined
+    && (!idempotencyKey || idempotencyKey.length > 200)) {
+    throw new HttpError(400, 'Idempotency-Key must be 1 to 200 characters');
+  }
+  if (idempotencyKey) {
+    const existing = await db.collection('orders').findOne({
+      merchantId: data.merchantId,
+      idempotencyKey,
+    });
+    if (existing) {
+      const { trackingTokenHash, deliveryCodeHash, ...safeExisting } = existing;
+      return { order: safeExisting, trackingToken: null, deliveryCode: null, idempotentReplay: true };
+    }
+  }
   const merchant = await db.collection('merchants').findOne(
     { _id: data.merchantId },
     { projection: { products: 1 } }
@@ -84,11 +144,11 @@ async function createOrder(data = {}, dependencies = {}) {
     },
     deliveryAddress,
     items,
-    status: 'pending',
+    status: STATUS.PENDING,
   };
   const { isValid, errors } = validateOrder({
     ...orderInput,
-    deliveryFee: 0,
+    deliveryFee: undefined,
   });
   if (!isValid) {
     const err = new HttpError(400, errors.join(', '));
@@ -104,33 +164,57 @@ async function createOrder(data = {}, dependencies = {}) {
     ...(dependencies.routeDistance ? { routeDistance: dependencies.routeDistance } : {}),
   });
   const trackingToken = createTrackingToken();
+  const deliveryCode = createDeliveryCode();
   const order = {
     ...orderInput,
+    orderNumber: createOrderNumber(),
+    ...(idempotencyKey ? { idempotencyKey } : {}),
     trackingTokenHash: hashTrackingToken(trackingToken),
-    ...calculateTotals(orderInput.items, quote.deliveryFee),
+    deliveryCodeHash: hashDeliveryCode(deliveryCode),
+    deliveryCodeAttempts: 0,
+    excludedCourierIds: [],
+    statusHistory: [statusHistoryEntry(STATUS.PENDING, 'merchant', data.merchantId)],
+    ...calculateTotals(orderInput.items, quote.deliveryFee, quote.deliveryFeeCents),
     pricingSnapshot: {
       distanceMeters: quote.distanceMeters,
       distanceKm: quote.distanceKm,
       baseFee: quote.baseFee,
       pricePerKm: quote.pricePerKm,
       deliveryFee: quote.deliveryFee,
+      deliveryFeeCents: quote.deliveryFeeCents ?? toCents(quote.deliveryFee || 0),
+      pricingMode: quote.pricingMode || 'routing',
     },
     createdAt: new Date(),
     updatedAt: new Date(),
   };
-  const result = await db.collection('orders').insertOne(order);
+  let result;
+  try {
+    result = await db.collection('orders').insertOne(order);
+  } catch (error) {
+    if (error?.code === 11000 && idempotencyKey) {
+      const existing = await db.collection('orders').findOne({
+        merchantId: data.merchantId,
+        idempotencyKey,
+      });
+      if (existing) {
+        const { trackingTokenHash, deliveryCodeHash, ...safeExisting } = existing;
+        return { order: safeExisting, trackingToken: null, deliveryCode: null, idempotentReplay: true };
+      }
+    }
+    throw error;
+  }
   const createdOrder = { _id: result.insertedId, ...order };
 
   // Every new order follows the normal workflow, then enters the dispatch engine.
   // The engine finds the nearest available courier and assigns the order to it.
   try {
-    await updateStatus(createdOrder._id, 'preparing', 'merchant', data.merchantId);
-    await updateStatus(createdOrder._id, 'ready', 'merchant', data.merchantId);
+    await updateStatus(createdOrder._id, STATUS.PREPARING, 'merchant', data.merchantId);
+    await updateStatus(createdOrder._id, STATUS.READY, 'merchant', data.merchantId);
     const dispatchedOrder = await dispatch(createdOrder._id, updateStatus);
-    return { order: dispatchedOrder, trackingToken };
+    return { order: dispatchedOrder, trackingToken, deliveryCode };
   } catch (error) {
     if (error.code !== 'NO_AVAILABLE_COURIER') throw error;
-    return { order: await getOrderById(String(createdOrder._id), db), trackingToken };
+    return { order: await getOrderById(String(createdOrder._id), db), trackingToken, deliveryCode };
   }
 }
 
@@ -138,53 +222,114 @@ async function quoteOrder(merchantId, deliveryAddress) {
   return calculateQuote({ merchantId, deliveryAddress });
 }
 
+const ORDER_PROJECTION = {
+  trackingTokenHash: 0,
+  deliveryCodeHash: 0,
+  dispatchState: 0,
+  dispatchCycle: 0,
+  dispatchOperationId: 0,
+  idempotencyKey: 0,
+};
+
+function sanitizeOrder(order) {
+  if (!order) return order;
+  const {
+    trackingTokenHash,
+    deliveryCodeHash,
+    dispatchState,
+    dispatchCycle,
+    dispatchOperationId,
+    idempotencyKey,
+    pendingEffects,
+    ...safe
+  } = order;
+  return safe;
+}
+
 async function listOrders(filters = {}, db = getDB()) {
-  return db.collection('orders')
-    .find(filters, {
-      projection: {
-        trackingTokenHash: 0,
-        dispatchState: 0,
-        dispatchCycle: 0,
-        dispatchOperationId: 0,
-      },
-    })
-    .sort({ createdAt: -1 })
-    .limit(200)
-    .toArray();
+  const { page: rawPage, limit: rawLimit, status, delayed, unassigned, ...query } = filters;
+  if (status) query.status = status;
+  if (unassigned === true || unassigned === 'true') {
+    query.status = STATUS.SEARCHING_COURIER;
+    query.assignedCourierId = { $in: [null] };
+  }
+  const page = Math.max(1, Number.parseInt(rawPage || '1', 10) || 1);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(rawLimit || '50', 10) || 50));
+  const collection = db.collection('orders');
+  let cursor = collection.find(query, { projection: ORDER_PROJECTION }).sort({ createdAt: -1 });
+  let orders;
+  let total;
+  if (delayed === true || delayed === 'true') {
+    const threshold = Date.now() - getConfig().operationsDelayMinutes * 60_000;
+    const all = await cursor.limit(1000).toArray();
+    const filtered = all.filter((order) => {
+      if ([STATUS.DELIVERED, STATUS.CANCELLED].includes(order.status)) return false;
+      const since = new Date(order.readyAt || order.assignedAt || order.createdAt).getTime();
+      return Number.isFinite(since) && since <= threshold;
+    });
+    total = filtered.length;
+    orders = filtered.slice((page - 1) * limit, page * limit);
+  } else {
+    [orders, total] = await Promise.all([
+      cursor.skip((page - 1) * limit).limit(limit).toArray(),
+      collection.countDocuments(query),
+    ]);
+  }
+  const result = orders.map(sanitizeOrder);
+  result.pagination = { page, limit, total, pages: Math.ceil(total / limit) };
+  return result;
 }
 
 async function getOrderById(id, db = getDB()) {
-  return db.collection('orders').findOne(
+  const order = await db.collection('orders').findOne(
     { _id: asMongoId(id) },
-    {
-      projection: {
-        trackingTokenHash: 0,
-        dispatchState: 0,
-        dispatchCycle: 0,
-        dispatchOperationId: 0,
-      },
-    }
+    { projection: ORDER_PROJECTION }
   );
+  return sanitizeOrder(order);
 }
 
 async function getOrderByTrackingToken(token, db = getDB()) {
   if (typeof token !== 'string' || token.length !== 43) return null;
-  return db.collection('orders').findOne(
-    { trackingTokenHash: hashTrackingToken(token) },
-    {
-      projection: {
-        _id: 0,
-        status: 1,
-        createdAt: 1,
-        updatedAt: 1,
-        assignedAt: 1,
-        acceptedAt: 1,
-        pickedUpAt: 1,
-        onTheWayAt: 1,
-        deliveredAt: 1,
-      },
-    }
+  const order = await db.collection('orders').findOne(
+    { trackingTokenHash: hashTrackingToken(token) }
   );
+  if (!order) return null;
+  const merchant = order.merchantId
+    ? await db.collection('merchants').findOne({ _id: order.merchantId })
+    : null;
+  let courierLocation = null;
+  let courierLocationUpdatedAt = null;
+  // موقع المندوب يظهر للعميل فقط وهو في الطريق فعلًا، لا قبل الاستلام ولا بعد التسليم.
+  if ([STATUS.PICKED_UP, STATUS.ON_THE_WAY].includes(order.status) && order.assignedCourierId) {
+    const courier = await db.collection('couriers').findOne({ _id: String(order.assignedCourierId) });
+    const live = freshCourierLocation(courier);
+    if (live) {
+      courierLocation = { coordinates: live.coordinates };
+      courierLocationUpdatedAt = live.updatedAt;
+    }
+  }
+  return {
+    orderNumber: order.orderNumber || null,
+    status: order.status,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+    assignedAt: order.assignedAt || null,
+    acceptedAt: order.acceptedAt || null,
+    pickedUpAt: order.pickedUpAt || null,
+    onTheWayAt: order.onTheWayAt || null,
+    deliveredAt: order.deliveredAt || null,
+    offerExpiresAt: order.status === STATUS.ASSIGNED ? order.offerExpiresAt || null : null,
+    merchantLocation: merchant?.location?.coordinates
+      ? { coordinates: merchant.location.coordinates }
+      : null,
+    customerLocation: order.deliveryAddress?.location?.coordinates
+      ? { coordinates: order.deliveryAddress.location.coordinates }
+      : null,
+    courierLocation,
+    courierLocationUpdatedAt,
+    etaMinutes: Number.isFinite(order.etaMinutes) ? order.etaMinutes : null,
+    routeGeometry: Array.isArray(order.routeGeometry) ? order.routeGeometry : null,
+  };
 }
 
 function canAccessOrder(user, order) {
@@ -284,7 +429,7 @@ async function processPendingOrderEffects(id, db = getDB()) {
 
   const deliveryEffect = order.pendingEffects?.delivery;
   if (deliveryEffect) {
-    await createOrderCashIn({
+    await createOrderLedgerEntries({
       ...order,
       _id,
       total: deliveryEffect.total,
@@ -301,10 +446,13 @@ async function processPendingOrderEffects(id, db = getDB()) {
           'pendingEffects.delivery.operationId': deliveryEffect.operationId,
         },
         {
+          $push: { statusHistory: statusHistoryEntry(STATUS.DELIVERED, 'courier', deliveryEffect.courierId) },
           $set: {
-            status: 'delivered',
+            status: STATUS.DELIVERED,
             deliveredAt: deliveryEffect.deliveredAt,
             paymentStatus: 'paid',
+            offerExpiresAt: null,
+            offerCourierId: null,
             updatedAt: new Date(),
           },
         }
@@ -317,13 +465,7 @@ async function processPendingOrderEffects(id, db = getDB()) {
       }
     }
 
-    await db.collection('ledgerEntries').updateOne(
-      {
-        order: asMongoId(_id) || _id,
-        type: 'order_cash_in',
-      },
-      { $set: { finalized: true, updatedAt: new Date() } }
-    );
+    await finalizeOrderLedger(_id, db);
     await orders.updateOne(
       {
         _id,
@@ -378,7 +520,7 @@ async function recoverPendingOrderEffects(db = getDB()) {
   }
 }
 
-async function updateOrderStatus(id, status, role, actorId, assignedCourierId, db = getDB()) {
+async function updateOrderStatus(id, status, role, actorId, assignedCourierId, db = getDB(), options = {}) {
   const orders = db.collection('orders');
   const _id = asMongoId(id);
   const order = await orders.findOne({ _id });
@@ -401,6 +543,13 @@ async function updateOrderStatus(id, status, role, actorId, assignedCourierId, d
   if (!canUpdateOrderStatus(order.status, status, role)) {
     throw new HttpError(400, `Cannot move order from ${order.status} to ${status} as ${role}`);
   }
+  if (status === STATUS.DELIVERED && !options.deliveryProofVerified && !options.internalRecovery) {
+    throw new HttpError(400, 'Delivery proof code and photo are required');
+  }
+  if (status === STATUS.ACCEPTED && order.offerExpiresAt
+    && new Date(order.offerExpiresAt).getTime() <= Date.now()) {
+    throw new HttpError(409, 'Courier offer has expired');
+  }
   // If an order is assigned to a courier, only that courier may accept/reject/pick it up.
   if (role === 'courier' && String(order.assignedCourierId) !== String(actorId)) {
     throw new HttpError(403, 'This order is assigned to another courier');
@@ -413,15 +562,18 @@ async function updateOrderStatus(id, status, role, actorId, assignedCourierId, d
     }
     update.assignedCourierId = String(assignedCourierId);
     update.assignedAt = new Date();
+    update.offerExpiresAt = new Date(Date.now() + getConfig().courierOfferTimeoutSeconds * 1000);
+    update.offerCourierId = String(assignedCourierId);
     update.status = status;
     unset.dispatchState = '';
   }
   if (status !== 'delivered') update.status = status;
   if (status === 'accepted') update.acceptedAt = new Date();
-  if (status === 'rejected') {
+  if (status === STATUS.REJECTED) {
     update.rejectedAt = new Date();
     update.rejectedBy = actorId || null;
-    unset.dispatchState = '';
+    update.excludedCourierIds = [...new Set([...(order.excludedCourierIds || []), String(actorId)].filter(Boolean))];
+    update.dispatchState = 'waiting';
   }
   if (status === 'picked_up') update.pickedUpAt = new Date();
   if (status === 'on_the_way') update.onTheWayAt = new Date();
@@ -461,10 +613,18 @@ async function updateOrderStatus(id, status, role, actorId, assignedCourierId, d
       update.dispatchCycle = (Number.isSafeInteger(order.dispatchCycle)
         ? order.dispatchCycle
         : 0) + 1;
-      unset.dispatchState = '';
+      update.dispatchState = 'waiting';
     }
   }
-  const change = { $set: update };
+  if (status === STATUS.READY) update.readyAt = new Date();
+  if ([STATUS.ACCEPTED, STATUS.REJECTED, STATUS.CANCELLED].includes(status)) {
+    update.offerExpiresAt = null;
+    update.offerCourierId = null;
+  }
+  const change = {
+    $set: update,
+    $push: { statusHistory: statusHistoryEntry(status, role, actorId, options.reason) },
+  };
   if (Object.keys(unset).length) change.$unset = unset;
   const result = await orders.updateOne({
     _id,
@@ -474,6 +634,16 @@ async function updateOrderStatus(id, status, role, actorId, assignedCourierId, d
   }, change);
   if (!result.modifiedCount) throw new HttpError(409, 'Order status changed. Refresh and try again.');
 
+  if (role === 'admin') {
+    await writeAuditLog({
+      action: `order.${status}`,
+      actorId,
+      actorRole: role,
+      entityType: 'order',
+      entityId: _id,
+      details: { from: order.status, to: status, reason: options.reason || null },
+    }, db);
+  }
   if (['delivered', 'rejected', 'cancelled'].includes(status)) {
     return processPendingOrderEffects(_id, db);
   }

@@ -8,6 +8,9 @@
     "admin:create": "node src/scripts/provisionAdmin.js",
     "test": "node --test"
   },
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "dependencies": {
     "bcrypt": "^6.0.0",
     "dotenv": "^18.0.10",

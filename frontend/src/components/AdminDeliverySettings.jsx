@@ -1,3 +1,6 @@
+// إعدادات التوصيل للأدمن: أسعار التوصيل ومواقع استلام التجار على الخريطة.
+// موقع الاستلام لازم يكون الحقيقي لأن رسوم التوصيل بتتحسب منه، فممنوع
+// نستخدم إحداثيات تقريبية للمنطقة بدل موقع المحل.
 import { useEffect, useState } from 'react'
 import LocationPicker from './LocationPicker'
 import { isValidCoordinates } from '../utils/location'
@@ -13,7 +16,7 @@ export default function AdminDeliverySettings({ apiRequest }) {
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
-    // Ignore late responses after the settings screen is closed.
+    // بنتجاهل الردود المتأخرة لو الشاشة اتقفلت قبل ما توصل.
     let active = true
     Promise.all([
       apiRequest('/api/merchants'),
@@ -62,7 +65,7 @@ export default function AdminDeliverySettings({ apiRequest }) {
         baseFee: String(settings.baseFee),
         pricePerKm: String(settings.pricePerKm),
       })
-      setNotice('Delivery pricing saved.')
+      setNotice('تم حفظ أسعار التوصيل.')
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -74,7 +77,7 @@ export default function AdminDeliverySettings({ apiRequest }) {
     setError('')
     setNotice('')
     if (!selectedMerchantId || !isValidCoordinates(location)) {
-      setError('Select the merchant pickup location on the map before saving.')
+      setError('حدد موقع استلام التاجر على الخريطة قبل الحفظ.')
       return
     }
 
@@ -92,7 +95,7 @@ export default function AdminDeliverySettings({ apiRequest }) {
           ? { ...merchant, location: { coordinates: location } }
           : merchant
       )))
-      setNotice('Merchant pickup location saved.')
+      setNotice('تم حفظ موقع استلام التاجر.')
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -100,40 +103,40 @@ export default function AdminDeliverySettings({ apiRequest }) {
     }
   }
 
-  return <section className="dashboard">
+  return <section className="dashboard" dir="rtl">
     <div className="section-heading">
       <div>
-        <span className="eyebrow">ADMIN DELIVERY SETTINGS</span>
-        <h1>Delivery locations and pricing</h1>
-        <p>Save each merchant's actual pickup location. Approximate area coordinates are not used for delivery pricing.</p>
+        <span className="eyebrow">إعدادات الأدمن</span>
+        <h1>مواقع وأسعار التوصيل</h1>
+        <p>احفظ موقع الاستلام الحقيقي لكل تاجر؛ الإحداثيات التقريبية للمنطقة لا تستخدم في حساب الرسوم.</p>
       </div>
     </div>
     {error && <div className="alert error" role="alert">{error}</div>}
     {notice && <div className="alert success" role="status">{notice}</div>}
-    {loading ? <div className="empty-state">Loading delivery settings…</div> : <>
+    {loading ? <div className="empty-state">جارٍ تحميل إعدادات التوصيل…</div> : <>
       <form className="form-section" onSubmit={savePricing}>
-        <h2>Delivery pricing</h2>
+        <h2>أسعار التوصيل</h2>
         <div className="form-grid">
-          <label>Base fee (EGP)<input type="number" min="0" step="0.01" required value={pricing.baseFee} onChange={(event) => setPricing((current) => ({ ...current, baseFee: event.target.value }))} /></label>
-          <label>Price per kilometer (EGP)<input type="number" min="0" step="0.01" required value={pricing.pricePerKm} onChange={(event) => setPricing((current) => ({ ...current, pricePerKm: event.target.value }))} /></label>
+          <label>الرسوم الأساسية (جنيه)<input type="number" min="0" step="0.01" required value={pricing.baseFee} onChange={(event) => setPricing((current) => ({ ...current, baseFee: event.target.value }))} /></label>
+          <label>سعر الكيلومتر (جنيه)<input type="number" min="0" step="0.01" required value={pricing.pricePerKm} onChange={(event) => setPricing((current) => ({ ...current, pricePerKm: event.target.value }))} /></label>
         </div>
-        <button className="place-order-button" type="submit" disabled={saving}>Save pricing</button>
+        <button className="place-order-button" type="submit" disabled={saving}>حفظ الأسعار</button>
       </form>
 
       <div className="form-section">
-        <h2>Merchant pickup locations</h2>
+        <h2>مواقع استلام التجار</h2>
         {merchants.length === 0
-          ? <p className="muted">No merchant profiles are available.</p>
+          ? <p className="muted">لا توجد ملفات تجار متاحة.</p>
           : <>
-            <label className="select-label" htmlFor="merchant-location-select">Merchant</label>
+            <label className="select-label" htmlFor="merchant-location-select">التاجر</label>
             <select id="merchant-location-select" value={selectedMerchantId} onChange={selectMerchant}>
               {merchants.map((merchant) => <option key={merchant._id} value={merchant._id}>
                 {merchant.name} — {merchant.area}
               </option>)}
             </select>
-            <LocationPicker label="Actual store pickup location" value={location} onChange={setLocation} />
+            <LocationPicker label="موقع استلام المحل الفعلي" value={location} onChange={setLocation} />
             <button className="place-order-button" type="button" disabled={saving || !isValidCoordinates(location)} onClick={saveLocation}>
-              Save pickup location
+              حفظ موقع الاستلام
             </button>
           </>}
       </div>
