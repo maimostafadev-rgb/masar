@@ -1,5 +1,6 @@
 // منتقي الموقع على الخريطة: المستخدم يضغط أو يسحب الدبوس، أو يستخدم GPS
-// الجهاز، وبعدين يؤكد إن العنوان المكتوب يطابق الدبوس.
+// الجهاز، أو يلصق إحداثيات/رابط Google Maps طويل، وبعدين يؤكد إن العنوان
+// المكتوب يطابق الدبوس.
 // حدوده: بيختار إحداثيات بس ويرجعها للأب بـonChange؛ مبيحفظش حاجة بنفسه.
 //
 // ملحوظة عن تحويل الإحداثيات لعنوان مكتوب (reverse geocode): مش منفذ عمدًا.
@@ -19,7 +20,7 @@ import {
 import 'leaflet/dist/leaflet.css'
 import './maps.css'
 import './LocationPicker.css'
-import { isValidCoordinates, toLatLng } from '../utils/location'
+import { isValidCoordinates, parsePastedLocation, toLatLng } from '../utils/location'
 import {
   CAIRO_VIEWPORT,
   CARTO_ATTRIBUTION,
@@ -76,6 +77,8 @@ export default function LocationPicker({ value, onChange, label, onAddressConfir
   const [accuracyMeters, setAccuracyMeters] = useState(null)
   const [flyRequest, setFlyRequest] = useState(null)
   const [addressConfirmed, setAddressConfirmed] = useState(false)
+  const [pasteText, setPasteText] = useState('')
+  const [pasteState, setPasteState] = useState(null) // { kind: 'success'|'error', message }
 
   // أي تحريك للدبوس يلغي تأكيد العنوان السابق، عشان التأكيد يبقى على
   // المكان الحالي فعلًا مش مكان قديم.
@@ -116,6 +119,37 @@ export default function LocationPicker({ value, onChange, label, onAddressConfir
     )
   }
 
+  // لصق لوكيشن: بنقرأ الإحداثيات من النص محليًا من غير أي خدمة خارجية.
+  // النجاح يحرك الدبوس والخريطة ويلغي تأكيد العنوان السابق، والفشل يسيب
+  // الموقع الحالي زي ما هو ويشرح السبب بالعربي.
+  function applyPastedLocation(text) {
+    const result = parsePastedLocation(text)
+    if (result.error) {
+      const messages = {
+        empty: 'الصق الإحداثيات أو رابط اللوكيشن الأول.',
+        short_link: 'ده رابط مختصر ومش باين مكانه. افتحه وانسخ الرابط الكامل أو الإحداثيات والصقها هنا.',
+        invalid: 'مش قادر أقرأ اللوكيشن ده. الصق إحداثيات زي 30.0444, 31.2357 أو رابط Google Maps كامل.',
+      }
+      setPasteState({ kind: 'error', message: messages[result.error] })
+      return
+    }
+    pick(result.coordinates)
+    requestFlyTo(result.coordinates)
+    setPasteState({
+      kind: 'success',
+      message: result.outsideCairo
+        ? 'تم تحديد المكان على الخريطة، بس شكله برّه القاهرة. راجع الدبوس قبل ما تكمل.'
+        : 'تم تحديد المكان الملصوق على الخريطة. راجع الدبوس وأكد العنوان.',
+    })
+  }
+
+  function handlePaste(event) {
+    const text = event.clipboardData?.getData('text') || ''
+    if (!text.trim()) return
+    setPasteText(text)
+    applyPastedLocation(text)
+  }
+
   function confirmAddress() {
     setAddressConfirmed(true)
     onAddressConfirm?.(true)
@@ -128,6 +162,31 @@ export default function LocationPicker({ value, onChange, label, onAddressConfir
         اضغط على الخريطة أو اسحب الدبوس الأحمر لمكان العنوان بالظبط.
         زر «موقعي الحالي» بيستخدم موقع هذا الجهاز، وهو مش موقع العميل تلقائيًا.
       </p>
+      <div className="location-paste">
+        <label htmlFor="location-paste-input">الصق اللوكيشن أو الإحداثيات</label>
+        <div className="location-paste-row">
+          <input
+            id="location-paste-input"
+            type="text"
+            dir="ltr"
+            value={pasteText}
+            onChange={(event) => setPasteText(event.target.value)}
+            onPaste={handlePaste}
+            placeholder="30.0444, 31.2357 أو رابط Google Maps"
+          />
+          <button type="button" onClick={() => applyPastedLocation(pasteText)}>
+            تحديد على الخريطة
+          </button>
+        </div>
+        {pasteState && (
+          <p
+            className={pasteState.kind === 'error' ? 'alert error' : 'location-status selected'}
+            role={pasteState.kind === 'error' ? 'alert' : 'status'}
+          >
+            {pasteState.message}
+          </p>
+        )}
+      </div>
       <div className="map-toolbar">
         <button type="button" onClick={useDeviceLocation} disabled={gpsState === 'locating'}>
           {gpsState === 'locating' ? 'جارٍ تحديد الموقع…' : 'موقعي الحالي (GPS)'}

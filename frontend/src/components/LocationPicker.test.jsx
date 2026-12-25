@@ -138,4 +138,35 @@ describe('LocationPicker', () => {
     fireEvent.click(screen.getByRole('button', { name: /إعادة تمركز/ }))
     expect(mapState.flyTo).toHaveBeenCalledWith([30.1, 31.2], 16)
   })
+
+  it('moves the pin and map when coordinates are pasted', () => {
+    const onChange = vi.fn()
+    const onAddressConfirm = vi.fn()
+    render(
+      <LocationPicker
+        value={[31.2, 30.1]}
+        onChange={onChange}
+        onAddressConfirm={onAddressConfirm}
+      />,
+    )
+    const input = screen.getByLabelText(/الصق اللوكيشن/)
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => '30.0444, 31.2357' },
+    })
+    expect(onChange).toHaveBeenCalledWith([31.2357, 30.0444])
+    expect(onAddressConfirm).toHaveBeenCalledWith(false)
+    expect(mapState.flyTo).toHaveBeenCalledWith([30.0444, 31.2357], 16)
+    expect(screen.getByText(/تم تحديد المكان الملصوق/)).toBeTruthy()
+  })
+
+  it('explains a short link in Arabic and keeps the previous location', () => {
+    const onChange = vi.fn()
+    render(<LocationPicker value={[31.2, 30.1]} onChange={onChange} />)
+    const input = screen.getByLabelText(/الصق اللوكيشن/)
+    fireEvent.change(input, { target: { value: 'https://maps.app.goo.gl/abc123' } })
+    fireEvent.click(screen.getByRole('button', { name: /تحديد على الخريطة/ }))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.getByText(/رابط مختصر/)).toBeTruthy()
+    expect(mapState.flyTo).not.toHaveBeenCalled()
+  })
 })
