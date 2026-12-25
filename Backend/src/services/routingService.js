@@ -12,7 +12,7 @@ function safeProviderCode(payload) {
   return undefined;
 }
 
-async function getRoadDistance(
+async function getRoadRoute(
   from,
   to,
   {
@@ -45,7 +45,11 @@ async function getRoadDistance(
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      body: JSON.stringify({ coordinates: [origin, destination] }),
+      body: JSON.stringify({
+        coordinates: [origin, destination],
+        instructions: false,
+        geometry: 'geojson',
+      }),
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
@@ -134,10 +138,24 @@ async function getRoadDistance(
     );
   }
 
-  return distanceMeters;
+  const durationSeconds = payload?.routes?.[0]?.summary?.duration;
+  const geometry = payload?.routes?.[0]?.geometry;
+  return {
+    distanceMeters,
+    durationSeconds: Number.isFinite(durationSeconds) && durationSeconds >= 0
+      ? durationSeconds
+      : null,
+    geometry: geometry?.type === 'LineString' && Array.isArray(geometry.coordinates)
+      ? geometry
+      : null,
+  };
 }
 
 module.exports = {
   DIRECTIONS_ENDPOINT,
-  getRoadDistance,
+  getRoadRoute,
+  getRoadDistance: async (...args) => {
+    const route = await getRoadRoute(...args)
+    return route.distanceMeters
+  },
 };

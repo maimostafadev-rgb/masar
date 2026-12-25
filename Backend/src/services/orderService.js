@@ -184,6 +184,14 @@ async function createOrder(data = {}, dependencies = {}) {
       deliveryFeeCents: quote.deliveryFeeCents ?? toCents(quote.deliveryFee || 0),
       pricingMode: quote.pricingMode || 'routing',
     },
+    routeGeometry: Array.isArray(quote.routeGeometry?.coordinates)
+      ? quote.routeGeometry
+      : null,
+    etaMinutes: Number.isFinite(quote.routeDurationSeconds)
+      ? Math.max(1, Math.ceil(quote.routeDurationSeconds / 60))
+      : Number.isFinite(quote.distanceMeters)
+        ? Math.max(1, Math.ceil((quote.distanceMeters / 25000) * 60))
+        : null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };

@@ -6,6 +6,7 @@ import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom
 import './App.css'
 import './auth.css'
 import AdminDeliverySettings from './components/AdminDeliverySettings'
+import AdminAccounts from './components/AdminAccounts'
 import AdminOperations from './components/AdminOperations'
 import CourierDashboard from './components/CourierDashboard'
 import LocationPicker from './components/LocationPicker'
@@ -477,6 +478,19 @@ function OrdersHistory() {
           <div className="order-detail"><span>عنوان التسليم</span><strong>{addressLabel(order.deliveryAddress)}</strong></div>
           <div className="order-detail"><span>المندوب</span><strong>{personName(order.courier, '') || order.assignedCourierId || 'غير مكلف بعد'}</strong></div>
           <div className="order-detail"><span>الإجمالي</span><strong>{orderTotalLabel(order)}</strong></div>
+          {Array.isArray(order.statusHistory) && order.statusHistory.length > 0 && (
+            <div className="order-timeline" aria-label="مسار حالة الطلب">
+              {order.statusHistory.map((entry, index) => (
+                <div className="order-timeline-step" key={`${entry.status}-${entry.at || index}`}>
+                  <i />
+                  <div>
+                    <strong>{statusLabel(entry.status)}</strong>
+                    {entry.at && <span>{new Date(entry.at).toLocaleString('ar-EG')}</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </article>)}
       </div>}
     {pagination && (
@@ -550,6 +564,7 @@ function App() {
         {user.role === 'courier' && <NavLink to="/courier">لوحة المندوب</NavLink>}
         {user.role === 'admin' && <NavLink to="/admin/operations">غرفة العمليات</NavLink>}
         {user.role === 'admin' && <NavLink to="/admin/delivery-settings">إعدادات التوصيل</NavLink>}
+        {user.role === 'admin' && <NavLink to="/admin/accounts">الحسابات</NavLink>}
         <NavLink to="/orders">جميع الطلبات</NavLink>
       </nav>
       <button className="logout-button" type="button" onClick={logout}>تسجيل الخروج</button>
@@ -560,6 +575,7 @@ function App() {
       <Route path="/courier" element={user.role === 'courier' ? <CourierDashboard user={user} apiRequest={apiRequest} apiList={apiList} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
       <Route path="/admin/operations" element={user.role === 'admin' ? <AdminOperations apiRequest={apiRequest} apiList={apiList} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
       <Route path="/admin/delivery-settings" element={user.role === 'admin' ? <AdminDeliverySettings apiRequest={apiRequest} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
+      <Route path="/admin/accounts" element={user.role === 'admin' ? <AdminAccounts apiRequest={apiRequest} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
       <Route path="/orders" element={<OrdersHistory />} />
       <Route path="/about" element={<About />} />
       <Route path="*" element={<div className="dashboard"><h1>404 — Page not found</h1><NavLink to="/">Back home</NavLink></div>} />

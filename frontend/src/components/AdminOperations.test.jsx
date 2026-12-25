@@ -19,7 +19,13 @@ import AdminOperations from './AdminOperations'
 function mockApis() {
   const apiRequest = vi.fn(async (path) => (
     path.includes('summary')
-      ? { activeOrders: 5, delayedOrders: 2, unassignedOrders: 1, availableCouriers: 3 }
+      ? {
+        activeOrders: 5,
+        delayed: 2,
+        unassigned: 1,
+        byStatus: { searching_courier: 1, accepted: 2, on_the_way: 2 },
+        couriers: { available: 3, busy: 2 },
+      }
       : {}
   ))
   const apiList = vi.fn(async () => ({
@@ -46,6 +52,8 @@ describe('AdminOperations', () => {
     const { apiRequest, apiList } = mockApis()
     render(<AdminOperations apiRequest={apiRequest} apiList={apiList} />)
     expect(await screen.findByText('طلبات متأخرة')).toBeTruthy()
+    expect(screen.getByText('توزيع الطلبات حسب الحالة')).toBeTruthy()
+    expect(screen.getAllByText('جارٍ البحث عن مندوب').length).toBeGreaterThan(0)
     expect(screen.getByTestId('marker')).toBeTruthy()
     expect(screen.getAllByText(/MSR-1/).length).toBeGreaterThan(0)
   })

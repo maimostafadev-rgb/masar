@@ -74,6 +74,22 @@
 .summary-card{background:#fff;border:1px solid #e5ebe5;border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:4px}
 .summary-card strong{font:800 30px Manrope,sans-serif;color:#1d4b3e}
 .summary-card span{font-size:12px;color:#65736b;font-weight:700}
+.status-chart{background:#fff;border:1px solid #e5ebe5;border-radius:12px;padding:18px 20px;margin-bottom:20px}
+.status-chart-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+.status-chart-heading h2{margin:0;font:700 18px Manrope,sans-serif;color:#23483a}
+.status-chart-heading span{font-size:12px;color:#89938d}
+.status-chart-bars{display:flex;flex-direction:column;gap:10px}
+.status-chart-row{display:grid;grid-template-columns:minmax(145px,170px) minmax(100px,1fr) 28px;align-items:center;gap:12px;font-size:12px;color:#65736b}
+.status-chart-row strong{text-align:left;color:#294e41}
+.status-chart-track{height:10px;overflow:hidden;border-radius:30px;background:#eef2ef}
+.status-chart-track i{display:block;height:100%;border-radius:30px}
+.account-form{display:flex;flex-direction:column;gap:18px}
+.order-timeline{margin-top:14px;border-top:1px solid #eff2ee;padding-top:12px}
+.order-timeline-step{position:relative;display:grid;grid-template-columns:12px 1fr;gap:9px;padding-bottom:10px}
+.order-timeline-step i{width:8px;height:8px;margin-top:5px;border-radius:50%;background:#1d4b3e}
+.order-timeline-step div{display:flex;flex-direction:column;gap:3px}
+.order-timeline-step strong{font-size:12px;color:#344b40}
+.order-timeline-step span{font-size:10px;color:#89938d}
 .ops-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px;background:#fff;border:1px solid #e5ebe5;border-radius:12px;padding:16px 20px;margin-bottom:20px}
 .ops-filters label{display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:700;color:#65736b}
 .ops-filters .ops-check{flex-direction:row;align-items:center;gap:8px;padding-bottom:12px;font-size:13px;color:#294e41}
@@ -99,4 +115,4 @@
 .status-cancelled{background:#eef0ee;color:#8a958e}
 .status-assigned{background:#e2edfb;color:#2f6fb2}
 .status-searching_courier,.status-pending,.status-preparing,.status-ready{background:#fdf3e3;color:#8a6d1f}
-@media(max-width:700px){.availability-card{flex-direction:column;align-items:stretch}.availability-toggle{width:100%}.tracking-map{height:300px}.ops-map{height:320px}.ops-actions{grid-template-columns:1fr}.delivery-code-box strong{font-size:28px}}
+@media(max-width:700px){.availability-card{flex-direction:column;align-items:stretch}.availability-toggle{width:100%}.tracking-map{height:300px}.ops-map{height:320px}.ops-actions{grid-template-columns:1fr}.delivery-code-box strong{font-size:28px}.status-chart-heading{align-items:flex-start;flex-direction:column}.status-chart-row{grid-template-columns:110px minmax(70px,1fr) 28px}}

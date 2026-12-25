@@ -34,17 +34,6 @@ import {
 } from './mapMarkers'
 
 const PAGE_LIMIT = 50
-const SUMMARY_LABELS = {
-  totalOrders: 'إجمالي الطلبات',
-  activeOrders: 'طلبات نشطة',
-  pendingOrders: 'بانتظار مندوب',
-  unassignedOrders: 'بدون مندوب',
-  delayedOrders: 'طلبات متأخرة',
-  deliveredToday: 'تم توصيلها اليوم',
-  cancelledToday: 'ألغيت اليوم',
-  availableCouriers: 'مندوبون متاحون',
-  busyCouriers: 'مندوبون مشغولون',
-}
 
 // نظبط عرض الخريطة لما مجموعة الطلبات المعروضة تتغير (فلتر/صفحة)،
 // مش مع كل تحديث موقع مندوب عشان الخريطة متقفزش أثناء المتابعة.
@@ -63,12 +52,26 @@ function FitOrders({ points, fitKey }) {
 
 function summaryEntries(summary) {
   if (!summary || typeof summary !== 'object') return []
-  const source = summary.counts && typeof summary.counts === 'object'
-    ? { ...summary, ...summary.counts }
-    : summary
-  return Object.entries(SUMMARY_LABELS)
-    .filter(([key]) => Number.isFinite(Number(source[key])))
-    .map(([key, label]) => ({ key, label, value: source[key] }))
+  return [
+    ['activeOrders', 'طلبات نشطة', summary.activeOrders],
+    ['delayedOrders', 'طلبات متأخرة', summary.delayed],
+    ['unassignedOrders', 'بدون مندوب', summary.unassigned],
+    ['availableCouriers', 'مندوبون متاحون', summary.couriers?.available],
+    ['busyCouriers', 'مندوبون مشغولون', summary.couriers?.busy],
+  ].filter(([, , value]) => Number.isFinite(Number(value)))
+    .map(([key, label, value]) => ({ key, label, value }))
+}
+
+function statusChartEntries(summary) {
+  if (!summary?.byStatus || typeof summary.byStatus !== 'object') return []
+  return Object.entries(summary.byStatus)
+    .filter(([, value]) => Number.isFinite(Number(value)) && Number(value) > 0)
+    .map(([status, value]) => ({
+      status,
+      label: statusLabel(status),
+      value: Number(value),
+      color: statusColor(status),
+    }))
 }
 
 // نقطة الخريطة الأساسية لكل طلب: العميل، ولو غابت فالمتجر، ولو غابت
@@ -185,6 +188,11 @@ export default function AdminOperations({ apiRequest, apiList }) {
   const points = useMemo(() => orders.flatMap(orderMapPoints), [orders])
   const fitKey = orders.map((order) => orderId(order)).join(',')
   const entries = summaryEntries(summary)
+  const statusEntries = statusChartEntries(summary)
+  const statusChartMax = statusEntries.reduce(
+    (maximum, entry) => Math.max(maximum, entry.value),
+    0,
+  )
   const totalPages = pagination?.totalPages ?? pagination?.pages
 
   return (
@@ -208,6 +216,31 @@ export default function AdminOperations({ apiRequest, apiList }) {
               <span>{entry.label}</span>
             </div>
           ))}
+        </div>
+      )}
+
+      {statusEntries.length > 0 && (
+        <div className="status-chart" dir="rtl" aria-label="رسم بياني لحالات الطلبات">
+          <div className="status-chart-heading">
+            <h2>توزيع الطلبات حسب الحالة</h2>
+            <span>الطلبات النشطة حاليًا</span>
+          </div>
+          <div className="status-chart-bars">
+            {statusEntries.map((entry) => (
+              <div className="status-chart-row" key={entry.status}>
+                <span className="status-chart-label">{entry.label}</span>
+                <div className="status-chart-track" aria-hidden="true">
+                  <i
+                    style={{
+                      width: `${statusChartMax ? (entry.value / statusChartMax) * 100 : 0}%`,
+                      background: entry.color,
+                    }}
+                  />
+                </div>
+                <strong>{entry.value}</strong>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

@@ -11,7 +11,7 @@ const {
   validateCoordinates,
   validateDeliveryAddress,
 } = require('../utils/location');
-const { getRoadDistance } = require('./routingService');
+const { getRoadRoute } = require('./routingService');
 
 const SETTINGS_ID = 'delivery-pricing';
 const DEFAULT_SETTINGS = Object.freeze({ baseFee: 30, pricePerKm: 5 });
@@ -194,7 +194,7 @@ async function calculateQuote({
   merchantId,
   deliveryAddress,
   db = getDB(),
-  routeDistance = getRoadDistance,
+  routeDistance = getRoadRoute,
   authorizeRouting = authorizeRoutingRequest,
   now = Date.now(),
 }) {
@@ -220,19 +220,36 @@ async function calculateQuote({
 
   const pricingMode = getConfig().deliveryPricingMode;
   let distanceMeters;
+  let routeDurationSeconds = null;
+  let routeGeometry = null;
   if (pricingMode === 'demo') {
     // Demo تقدير خط مستقيم للتجربة المحلية فقط، وليس مسافة طريق حقيقية.
     distanceMeters = straightLineDistanceMeters(
       pickupCoordinates,
       address.location.coordinates
     );
+    routeDurationSeconds = Math.round((distanceMeters / 25000) * 3600);
   } else {
     // Reserve the shared provider budget before making the external request.
     await authorizeRouting(db);
-    distanceMeters = await routeDistance(
+    const routeResult = await routeDistance(
       pickupCoordinates,
       address.location.coordinates
     );
+    if (typeof routeResult === 'number') {
+      distanceMeters = routeResult;
+    } else if (routeResult && Number.isFinite(routeResult.distanceMeters)) {
+      distanceMeters = routeResult.distanceMeters;
+      routeDurationSeconds = Number.isFinite(routeResult.durationSeconds)
+        ? routeResult.durationSeconds
+        : null;
+      routeGeometry = routeResult.geometry?.type === 'LineString'
+        && Array.isArray(routeResult.geometry.coordinates)
+        ? routeResult.geometry
+        : null;
+    } else {
+      throw new HttpError(503, 'Road distance could not be calculated. Please retry shortly.');
+    }
   }
   const settings = await getPricingSettings(db);
   const fee = calculateDeliveryFee(distanceMeters, settings);
@@ -244,6 +261,8 @@ async function calculateQuote({
     deliveryFee: fee.deliveryFee,
     deliveryFeeCents: Number(fee.deliveryFeeCents),
     pricingMode,
+    routeGeometry,
+    routeDurationSeconds,
   };
   const quoteToken = signQuote({
     merchantId: String(merchantId),
