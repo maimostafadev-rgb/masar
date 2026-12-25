@@ -60,3 +60,44 @@
     height: 280px;
   }
 }
+
+/* خانة لصق اللوكيشن فوق الخريطة: إدخال وزر في صف واحد، ويلتف على الموبايل. */
+.location-paste {
+  margin: 10px 0 12px;
+}
+
+.location-paste label {
+  display: block;
+  margin-bottom: 6px;
+  color: #23483a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.location-paste-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.location-paste-row input {
+  flex: 1 1 220px;
+  min-height: 44px;
+  border: 1px solid #cfdcd1;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.location-paste-row button {
+  min-height: 44px;
+  border: 1px solid #b9cdbd;
+  border-radius: 8px;
+  background: #f5fbf6;
+  color: #294e41;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 14px;
+  cursor: pointer;
+}
