@@ -114,3 +114,11 @@
   font-size: 13px;
   line-height: 1.7;
 }
+
+/* إعادة توليد كود التسليم: الزر والتأكيد والخطأ جنب بعض في كارت الطلب. */
+.delivery-code-regenerate { margin-top: 14px; }
+.delivery-code-regenerate-button { width: 100%; font-weight: 700; min-height: 44px; }
+.delivery-code-confirm { border: 1px solid #f0d9a8; background: #fff8ea; border-radius: 10px; padding: 14px; }
+.delivery-code-confirm p { margin: 0 0 12px; font-size: 13px; line-height: 1.7; color: #6b5316; }
+.delivery-code-regenerate .delivery-code-box button { margin-top: 10px; font-weight: 700; }
+.delivery-code-regenerate .alert { margin: 10px 0 0; }

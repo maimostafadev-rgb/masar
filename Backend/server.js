@@ -28,6 +28,7 @@ const {
   updateOrderStatus,
   canAccessOrder,
   quoteOrder,
+  regenerateDeliveryCode,
 } = require('./src/services/orderService');
 const {
   getPricingSettings,
@@ -117,6 +118,7 @@ function createRequestHandler(overrides = {}) {
     updateOrderStatus,
     canAccessOrder,
     quoteOrder,
+    regenerateDeliveryCode,
     geocodeAddress,
     getPricingSettings,
     updatePricingSettings,
@@ -439,6 +441,29 @@ function createRequestHandler(overrides = {}) {
         courier.profileId
       );
       return sendJson(req, res, 200, { ok: true, data: order });
+    }
+
+    // إعادة توليد كود التسليم: التاجر صاحب الطلب أو الأدمن بس، والكود
+    // الجديد بيرجع مرة واحدة في الرد (sendJson بيحط no-store دايمًا).
+    const regenerateCodeMatch = path.match(/^\/api\/orders\/([^/]+)\/delivery-code\/regenerate$/);
+    if (req.method === 'POST' && regenerateCodeMatch) {
+      const user = await authenticatedUser(req, 'merchant', 'admin');
+      const orderId = decodeURIComponent(regenerateCodeMatch[1]);
+      const retryAfter = await api.consumeSharedRateLimit(
+        Object.keys(overrides).length ? null : api.getDB(),
+        'delivery-code-regenerate',
+        `${user.role}:${user.id || user.profileId || 'unknown'}:${orderId}`,
+        getConfig().deliveryCodeRegenerateRateLimit, 60_000
+      );
+      if (retryAfter) {
+        res.setHeader('Retry-After', String(retryAfter));
+        const error = new HttpError(429, 'طلبات إعادة توليد الكود كتيرة. استنى دقيقة وحاول تاني.');
+        error.code = 'DELIVERY_CODE_REGENERATE_RATE_LIMITED';
+        throw error;
+      }
+      await readJsonBody(req);
+      const result = await api.regenerateDeliveryCode(orderId, user, api.getDB());
+      return sendJson(req, res, 200, { ok: true, data: result });
     }
 
     const deliverMatch = path.match(/^\/api\/orders\/([^/]+)\/deliver$/);

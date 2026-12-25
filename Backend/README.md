@@ -40,6 +40,7 @@ commit it, never send it to anyone, and keep `node_modules` out of Git.
 | `TRACKING_RATE_LIMIT` | `120` | Public tracking requests per IP per minute |
 | `QUOTE_RATE_LIMIT` | `60` | Quote requests per IP per minute |
 | `GEOCODE_RATE_LIMIT` | `30` | Pasted-address geocode requests per user per minute |
+| `DELIVERY_CODE_REGENERATE_RATE_LIMIT` | `10` | Delivery-code regenerations per user and order per minute |
 
 The business defaults above (10% commission, customer pays delivery, 60-second
 courier offer) are the currently agreed starting values and are meant to be
@@ -90,6 +91,7 @@ Login is limited to 10 attempts per client IP per 15 minutes using atomic MongoD
 - `GET /api/orders/:id` — authenticated, ownership-scoped order details.
 - `GET /api/orders/available` — assigned orders for the authenticated courier.
 - `PATCH /api/orders/:id/accept` and `/reject` — courier-only actions on an order assigned to that courier.
+- `POST /api/orders/:id/delivery-code/regenerate` — owning merchant or admin only; replaces the delivery-code hash (the old code stops working immediately), resets code attempts, audits the action without storing the code, and returns the new 6-digit code once with `Cache-Control: no-store`. Closed (`delivered`/`cancelled`) orders are rejected, and requests are limited by `DELIVERY_CODE_REGENERATE_RATE_LIMIT` per user and order per minute.
 - `PATCH /api/orders/:id/status` — merchant/courier transitions, scoped to the linked profile. Automated `system` actions are internal only.
 - `GET /api/track/:token` — public, read-only, limited tracking data for the token.
 

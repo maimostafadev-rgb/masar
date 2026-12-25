@@ -26,6 +26,7 @@ import {
   statusColor,
   statusLabel,
 } from '../utils/orders'
+import DeliveryCodeRegenerate from './DeliveryCodeRegenerate'
 import {
   CAIRO_VIEWPORT,
   MAP_ATTRIBUTION,
@@ -301,6 +302,7 @@ export default function AdminOperations({ apiRequest, apiList }) {
                   </strong>
                 </div>
                 <div className="order-total">{orderTotalLabel(order)}</div>
+                <DeliveryCodeRegenerate order={order} apiRequest={apiRequest} />
                 <div className="ops-actions">
                   <input
                     aria-label={`معرف المندوب الجديد للطلب ${orderDisplayNumber(order)}`}

@@ -8,6 +8,7 @@ import './auth.css'
 import AdminDeliverySettings from './components/AdminDeliverySettings'
 import AdminOperations from './components/AdminOperations'
 import CourierDashboard from './components/CourierDashboard'
+import DeliveryCodeRegenerate from './components/DeliveryCodeRegenerate'
 import LocationPicker from './components/LocationPicker'
 import StatementPanel from './components/StatementPanel'
 import TrackingMap from './components/TrackingMap'
@@ -455,8 +456,9 @@ function About() {
 }
 
 // سجل الطلبات المشترك بين الأدوار: بيقرأ قائمة الطلبات مع ترقيم الصفحات
-// وبيتحدث دوريًا. مفيش كود تسليم هنا أبدًا — الكود بيظهر عند الإنشاء بس.
-function OrdersHistory() {
+// وبيتحدث دوريًا. كود التسليم نفسه مش بيظهر هنا؛ التاجر/الأدمن يقدر بس
+// يولّد كود جديد لو الأصلي ضاع، والجديد بيظهر مرة واحدة وقت التوليد.
+function OrdersHistory({ user }) {
   const [orders, setOrders] = useState([])
   const [pagination, setPagination] = useState(null)
   const [page, setPage] = useState(1)
@@ -508,6 +510,9 @@ function OrdersHistory() {
           <div className="order-detail"><span>عنوان التسليم</span><strong>{addressLabel(order.deliveryAddress)}</strong></div>
           <div className="order-detail"><span>المندوب</span><strong>{personName(order.courier, '') || order.assignedCourierId || 'غير مكلف بعد'}</strong></div>
           <div className="order-detail"><span>الإجمالي</span><strong>{orderTotalLabel(order)}</strong></div>
+          {['merchant', 'admin'].includes(user?.role) && (
+            <DeliveryCodeRegenerate order={order} apiRequest={apiRequest} />
+          )}
         </article>)}
       </div>}
     {pagination && (
@@ -591,7 +596,7 @@ function App() {
       <Route path="/courier" element={user.role === 'courier' ? <CourierDashboard user={user} apiRequest={apiRequest} apiList={apiList} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
       <Route path="/admin/operations" element={user.role === 'admin' ? <AdminOperations apiRequest={apiRequest} apiList={apiList} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
       <Route path="/admin/delivery-settings" element={user.role === 'admin' ? <AdminDeliverySettings apiRequest={apiRequest} /> : <div className="dashboard"><h1>غير مصرح</h1></div>} />
-      <Route path="/orders" element={<OrdersHistory />} />
+      <Route path="/orders" element={<OrdersHistory user={user} />} />
       <Route path="/about" element={<About />} />
       <Route path="*" element={<div className="dashboard"><h1>404 — Page not found</h1><NavLink to="/">Back home</NavLink></div>} />
     </Routes></main>

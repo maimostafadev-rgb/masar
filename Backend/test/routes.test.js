@@ -611,3 +611,46 @@ test('known quote configuration errors return their safe code instead of interna
     assert.match(body.error, /OpenRouteService/);
   });
 });
+
+test('delivery code regeneration route: merchant/admin only, no-store, rate limited', async () => {
+  let calls = 0;
+  await withApi({
+    getDB: () => ({}),
+    regenerateDeliveryCode: async (orderId, user) => {
+      calls += 1;
+      return { orderId, orderNumber: 'MSR-TEST-1', deliveryCode: '654321', role: user.role };
+    },
+  }, async (baseUrl) => {
+    const path = '/api/orders/order-1/delivery-code/regenerate';
+    const courier = await request(baseUrl, path, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer courier-token', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(courier.response.status, 403);
+    assert.equal(calls, 0);
+
+    const merchant = await request(baseUrl, path, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer merchant-token', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(merchant.response.status, 200);
+    assert.equal(merchant.body.data.deliveryCode, '654321');
+    assert.equal(merchant.response.headers.get('cache-control'), 'no-store');
+  });
+
+  await withApi({
+    getDB: () => ({}),
+    consumeSharedRateLimit: async () => 30,
+    regenerateDeliveryCode: async () => { throw new Error('must not be called'); },
+  }, async (baseUrl) => {
+    const limited = await request(baseUrl, '/api/orders/order-1/delivery-code/regenerate', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer admin-token', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(limited.response.status, 429);
+    assert.equal(limited.body.code, 'DELIVERY_CODE_REGENERATE_RATE_LIMITED');
+  });
+});

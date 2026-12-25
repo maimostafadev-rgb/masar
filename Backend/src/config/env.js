@@ -74,6 +74,7 @@ function getConfig(env = process.env) {
     trackingRateLimit: integerSetting(env, 'TRACKING_RATE_LIMIT', 120, { min: 1, max: 100000 }),
     quoteRateLimit: integerSetting(env, 'QUOTE_RATE_LIMIT', 60, { min: 1, max: 100000 }),
     geocodeRateLimit: integerSetting(env, 'GEOCODE_RATE_LIMIT', 30, { min: 1, max: 100000 }),
+    deliveryCodeRegenerateRateLimit: integerSetting(env, 'DELIVERY_CODE_REGENERATE_RATE_LIMIT', 10, { min: 1, max: 1000 }),
   });
 }
 

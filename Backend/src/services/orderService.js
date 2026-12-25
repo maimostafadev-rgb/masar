@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { ObjectId } = require('mongodb');
 const { getDB } = require('../config/database');
 const { validateOrder } = require('../models/Order');
-const { STATUS, canUpdateOrderStatus } = require('../utils/orderState');
+const { STATUS, ACTIVE_ORDER_STATUSES, canUpdateOrderStatus } = require('../utils/orderState');
 const { getConfig } = require('../config/env');
 const { fromCents, splitOrderMoney, toCents } = require('../utils/money');
 const { freshCourierLocation } = require('./courierService');
@@ -330,6 +330,66 @@ async function getOrderByTrackingToken(token, db = getDB()) {
     etaMinutes: Number.isFinite(order.etaMinutes) ? order.etaMinutes : null,
     routeGeometry: Array.isArray(order.routeGeometry) ? order.routeGeometry : null,
   };
+}
+
+// إعادة توليد كود التسليم لو ضاع من التاجر: الكود نفسه مش محفوظ أصلًا
+// (hash بس)، فبنولّد كود جديد ونستبدل الـhash، والقديم يبطل فورًا.
+// الصلاحية: التاجر صاحب الطلب أو الأدمن بس، والطلب لازم يكون لسه نشط.
+async function regenerateDeliveryCode(orderId, user, db = getDB()) {
+  if (!user || !['merchant', 'admin'].includes(user.role)) {
+    throw new HttpError(403, 'Only the merchant or admin can regenerate the delivery code');
+  }
+  const _id = asMongoId(orderId);
+  const order = await db.collection('orders').findOne(
+    { _id },
+    { projection: { merchantId: 1, status: 1, orderNumber: 1, deliveryCodeHash: 1 } }
+  );
+  // تاجر غير صاحب الطلب بياخد 404 زي الطلب غير الموجود، عشان منكشفش
+  // وجود طلبات تجار تانيين.
+  if (!order || (user.role === 'merchant' && String(order.merchantId) !== String(user.profileId))) {
+    throw new HttpError(404, 'Order not found');
+  }
+  if (!ACTIVE_ORDER_STATUSES.includes(order.status)) {
+    const error = new HttpError(409, 'Delivery code cannot be regenerated for a closed order');
+    error.code = 'DELIVERY_CODE_ORDER_CLOSED';
+    throw error;
+  }
+  let deliveryCode = createDeliveryCode();
+  while (hashDeliveryCode(deliveryCode) === order.deliveryCodeHash) {
+    deliveryCode = createDeliveryCode();
+  }
+  const now = new Date();
+  const actorId = user.role === 'merchant' ? user.profileId : user.id;
+  // التحديث مشروط بالحالة النشطة والملكية عشان سباق مع تسليم/إلغاء
+  // مايرجّعش كود لطلب اتقفل في نفس اللحظة.
+  const filter = { _id, status: { $in: [...ACTIVE_ORDER_STATUSES] } };
+  if (user.role === 'merchant') filter.merchantId = order.merchantId;
+  const result = await db.collection('orders').updateOne(filter, {
+    $set: {
+      deliveryCodeHash: hashDeliveryCode(deliveryCode),
+      deliveryCodeAttempts: 0,
+      deliveryCodeRegeneratedAt: now,
+      updatedAt: now,
+    },
+    $push: {
+      statusHistory: statusHistoryEntry(order.status, user.role, actorId, 'delivery_code_regenerated'),
+    },
+  });
+  if (!result.matchedCount) {
+    const error = new HttpError(409, 'Order state changed; refresh and try again');
+    error.code = 'DELIVERY_CODE_ORDER_CLOSED';
+    throw error;
+  }
+  // التدقيق بيسجل مين عملها وإمتى، من غير الكود نفسه أبدًا.
+  await writeAuditLog({
+    action: 'delivery_code_regenerated',
+    actorId,
+    actorRole: user.role,
+    entityType: 'order',
+    entityId: String(_id),
+    details: { orderNumber: order.orderNumber || null, status: order.status },
+  }, db);
+  return { orderId: String(_id), orderNumber: order.orderNumber || null, deliveryCode };
 }
 
 function canAccessOrder(user, order) {
@@ -710,6 +770,7 @@ module.exports = {
   processPendingOrderEffects,
   priceOrderItems,
   quoteOrder,
+  regenerateDeliveryCode,
   recoverPendingOrderEffects,
   respondToAssignment,
   updateOrderStatus,
