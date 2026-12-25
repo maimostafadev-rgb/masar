@@ -102,10 +102,20 @@ function success(coordinates) {
   return { coordinates, outsideCairo: isOutsideCairo(coordinates) }
 }
 
-// قراءة لوكيشن ملصوق من غير أي خدمة خارجية: إحداثيات خام، أو رابط
-// Google Maps طويل فيه الإحداثيات. الروابط المختصرة مفيهاش إحداثيات
-// أصلًا، فبنرجع سبب واضح بدل ما نخمن المكان.
-// النتيجة: { coordinates, outsideCairo } أو { error: 'empty'|'short_link'|'invalid' }
+// استخراج العنوان من لينك Google Maps من نوع /maps/place/<address>/data=...
+// النوع ده فيه عنوان وPlace ID بس، من غير lat/lng، فبنرجع العنوان للباك
+// إند يحوّله لإحداثيات. علامة + في العنوان معناها مسافة.
+function googlePlaceAddress(decoded) {
+  const match = decoded.match(/google\.[a-z.]+\/maps\/place\/([^/?#]+)/i)
+  if (!match) return null
+  const address = match[1].replace(/\+/g, ' ').replace(/\s+/g, ' ').trim()
+  return address.length >= 4 ? address : null
+}
+
+// قراءة لوكيشن ملصوق: إحداثيات خام أو رابط فيه إحداثيات بتتحل محليًا،
+// ولينك place أو عنوان مكتوب بيرجع { address } عشان الباك إند يحوّله.
+// الروابط المختصرة مفيهاش مكان أصلًا، فبنرجع سبب واضح بدل التخمين.
+// النتيجة: { coordinates, outsideCairo } أو { address } أو { error }
 export function parsePastedLocation(text) {
   const raw = String(text ?? '').trim()
   if (!raw) return { error: 'empty' }
@@ -153,6 +163,18 @@ export function parsePastedLocation(text) {
   if (plain) {
     const coordinates = pairToCoordinates(plain[1], plain[2])
     if (coordinates) return success(coordinates)
+  }
+
+  const placeAddress = googlePlaceAddress(decoded)
+  if (placeAddress) return { address: placeAddress }
+
+  // عنوان نصي واضح: حروف وفواصل، ومش رابط. الباك إند هو اللي يحوّله،
+  // والواجهة تعرض النتيجة التقريبية للمستخدم يراجع الدبوس بنفسه.
+  if (!/^https?:\/\//i.test(decoded)
+    && decoded.length >= 8
+    && /[\p{L}]/u.test(decoded)
+    && (decoded.includes(',') || decoded.includes('،') || decoded.trim().split(/\s+/).length >= 2)) {
+    return { address: decoded.replace(/\s+/g, ' ').trim() }
   }
 
   return { error: 'invalid' }

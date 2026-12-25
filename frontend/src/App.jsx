@@ -393,6 +393,7 @@ function MerchantDashboard({ user }) {
             <label>علامة مميزة قريبة<input value={landmark} onChange={(event) => { setLandmark(event.target.value); invalidateQuote() }} /></label>
           </div>
           <LocationPicker
+            apiRequest={apiRequest}
             label="موقع العميل الفعلي على الخريطة"
             value={coordinates}
             onChange={(nextCoordinates) => { setCoordinates(nextCoordinates); invalidateQuote() }}

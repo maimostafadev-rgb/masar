@@ -134,7 +134,7 @@ export default function AdminDeliverySettings({ apiRequest }) {
                 {merchant.name} — {merchant.area}
               </option>)}
             </select>
-            <LocationPicker label="موقع استلام المحل الفعلي" value={location} onChange={setLocation} />
+            <LocationPicker apiRequest={apiRequest} label="موقع استلام المحل الفعلي" value={location} onChange={setLocation} />
             <button className="place-order-button" type="button" disabled={saving || !isValidCoordinates(location)} onClick={saveLocation}>
               حفظ موقع الاستلام
             </button>

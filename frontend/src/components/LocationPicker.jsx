@@ -3,11 +3,9 @@
 // المكتوب يطابق الدبوس.
 // حدوده: بيختار إحداثيات بس ويرجعها للأب بـonChange؛ مبيحفظش حاجة بنفسه.
 //
-// ملحوظة عن تحويل الإحداثيات لعنوان مكتوب (reverse geocode): مش منفذ عمدًا.
-// خدمة Nominatim العامة سياستها بتمنع الاستخدام الثقيل/الإكمال التلقائي من
-// المتصفح، ومفيش عندنا مفتاح أو وسيط (proxy) خاص بينا يتحمل الحد والخصوصية.
-// البديل الآمن: العنوان يفضل مكتوب يدويًا في النموذج، والمستخدم يؤكد بنفسه
-// إن الدبوس على نفس العنوان قبل الحفظ/الحساب.
+// تحويل العنوان الملصوق لإحداثيات بيحصل في الباك إند عبر Nominatim مع كاش
+// وحد استخدام، ومفيش بحث أثناء الكتابة احترامًا لسياسة الخدمة المجانية.
+// النتيجة قد تكون تقريبية، فالمستخدم لازم يراجع الدبوس ويؤكد العنوان بنفسه.
 import { useEffect, useRef, useState } from 'react'
 import {
   Circle,
@@ -67,7 +65,7 @@ function gpsErrorMessage(error) {
   return 'تعذر تحديد موقع الجهاز حاليًا. حدد المكان يدويًا على الخريطة.'
 }
 
-export default function LocationPicker({ value, onChange, label, onAddressConfirm }) {
+export default function LocationPicker({ value, onChange, label, onAddressConfirm, apiRequest }) {
   const selected = isValidCoordinates(value)
   // مركز البداية بيتثبت مرة واحدة؛ بعد كده الخريطة متتحركش إلا بطلب صريح.
   const [initialCenter] = useState(() => toLatLng(value) || CAIRO_VIEWPORT)
@@ -79,6 +77,7 @@ export default function LocationPicker({ value, onChange, label, onAddressConfir
   const [addressConfirmed, setAddressConfirmed] = useState(false)
   const [pasteText, setPasteText] = useState('')
   const [pasteState, setPasteState] = useState(null) // { kind: 'success'|'error', message }
+  const [geocoding, setGeocoding] = useState(false)
 
   // أي تحريك للدبوس يلغي تأكيد العنوان السابق، عشان التأكيد يبقى على
   // المكان الحالي فعلًا مش مكان قديم.
@@ -119,18 +118,49 @@ export default function LocationPicker({ value, onChange, label, onAddressConfir
     )
   }
 
-  // لصق لوكيشن: بنقرأ الإحداثيات من النص محليًا من غير أي خدمة خارجية.
-  // النجاح يحرك الدبوس والخريطة ويلغي تأكيد العنوان السابق، والفشل يسيب
-  // الموقع الحالي زي ما هو ويشرح السبب بالعربي.
-  function applyPastedLocation(text) {
+  // لصق لوكيشن: الإحداثيات بتتحل محليًا، ولينك place أو العنوان المكتوب
+  // بيتبعت للباك إند يحوّله لإحداثيات. النجاح يحرك الدبوس والخريطة ويلغي
+  // تأكيد العنوان السابق، والفشل يسيب الموقع الحالي ويشرح السبب بالعربي.
+  async function applyPastedLocation(text) {
     const result = parsePastedLocation(text)
     if (result.error) {
       const messages = {
         empty: 'الصق الإحداثيات أو رابط اللوكيشن الأول.',
         short_link: 'ده رابط مختصر ومش باين مكانه. افتحه وانسخ الرابط الكامل أو الإحداثيات والصقها هنا.',
-        invalid: 'مش قادر أقرأ اللوكيشن ده. الصق إحداثيات زي 30.0444, 31.2357 أو رابط Google Maps كامل.',
+        invalid: 'مش قادر أقرأ اللوكيشن ده. الصق إحداثيات زي 30.0444, 31.2357 أو رابط Google Maps كامل أو عنوان واضح.',
       }
       setPasteState({ kind: 'error', message: messages[result.error] })
+      return
+    }
+    if (result.address) {
+      if (!apiRequest) {
+        setPasteState({ kind: 'error', message: 'تحويل العنوان غير متاح في الشاشة دي. حدد المكان يدويًا على الخريطة.' })
+        return
+      }
+      setGeocoding(true)
+      setPasteState({ kind: 'success', message: 'جارٍ البحث عن العنوان على الخريطة…' })
+      try {
+        const geocoded = await apiRequest('/api/geocode', {
+          method: 'POST',
+          body: JSON.stringify({ address: result.address }),
+        })
+        if (!isValidCoordinates(geocoded?.coordinates)) throw new Error('رد تحديد العنوان غير مفهوم.')
+        pick(geocoded.coordinates)
+        requestFlyTo(geocoded.coordinates)
+        setPasteState({
+          kind: 'success',
+          message: geocoded.approximate
+            ? 'تم تحديد أقرب مكان معروف للعنوان، وقد يكون تقريبيًا. راجع الدبوس وحرّكه لو العنوان المطلوب في مكان تاني.'
+            : 'تم تحديد العنوان على الخريطة. راجع الدبوس وأكد العنوان.',
+        })
+      } catch (error) {
+        setPasteState({
+          kind: 'error',
+          message: error?.message || 'تعذر تحديد العنوان. حدد المكان يدويًا على الخريطة.',
+        })
+      } finally {
+        setGeocoding(false)
+      }
       return
     }
     pick(result.coordinates)
@@ -163,7 +193,7 @@ export default function LocationPicker({ value, onChange, label, onAddressConfir
         زر «موقعي الحالي» بيستخدم موقع هذا الجهاز، وهو مش موقع العميل تلقائيًا.
       </p>
       <div className="location-paste">
-        <label htmlFor="location-paste-input">الصق اللوكيشن أو الإحداثيات</label>
+        <label htmlFor="location-paste-input">الصق اللوكيشن أو الإحداثيات أو العنوان</label>
         <div className="location-paste-row">
           <input
             id="location-paste-input"
@@ -172,10 +202,10 @@ export default function LocationPicker({ value, onChange, label, onAddressConfir
             value={pasteText}
             onChange={(event) => setPasteText(event.target.value)}
             onPaste={handlePaste}
-            placeholder="30.0444, 31.2357 أو رابط Google Maps"
+            placeholder="30.0444, 31.2357 أو رابط Google Maps أو عنوان"
           />
-          <button type="button" onClick={() => applyPastedLocation(pasteText)}>
-            تحديد على الخريطة
+          <button type="button" disabled={geocoding} onClick={() => applyPastedLocation(pasteText)}>
+            {geocoding ? 'جارٍ التحديد…' : 'تحديد على الخريطة'}
           </button>
         </div>
         {pasteState && (

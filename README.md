@@ -102,6 +102,7 @@ Safety rules built into the seed:
 | `DELIVERY_CODE_MAX_ATTEMPTS` | `5` | Wrong delivery-code attempts before proof entry locks |
 | `TRACKING_RATE_LIMIT` | `120` | Public tracking requests per IP per minute |
 | `QUOTE_RATE_LIMIT` | `60` | Delivery-quote requests per IP per minute |
+| `GEOCODE_RATE_LIMIT` | `30` | Pasted-address geocode requests per user per minute |
 | `DELIVERY_PRICING_MODE` | `routing` | `routing` = real road distance; `demo` = estimate, non-production only |
 
 These defaults are the currently agreed starting values, not final business
