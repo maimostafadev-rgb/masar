@@ -72,11 +72,20 @@ describe('location helpers', () => {
     }
   })
 
+  it('extracts the address from a Google Maps place link without coordinates', () => {
+    const link = 'https://www.google.com/maps/place/2+Tawfik+Rebat,+Shagret+Mariem,+El+Matareya,+Cairo+Governorate/data=!4m2!3m1!1s0x145815a426560157:0x139092e7067f317e!18m1!1e1?utm_source=mstt_1&entry=gps'
+    expect(parsePastedLocation(link)).toEqual({
+      address: '2 Tawfik Rebat, Shagret Mariem, El Matareya, Cairo Governorate',
+    })
+    expect(parsePastedLocation('2 Tawfik Rebat, Shagret Mariem, El Matareya, Cairo'))
+      .toEqual({ address: '2 Tawfik Rebat, Shagret Mariem, El Matareya, Cairo' })
+  })
+
   it('warns outside Cairo and explains short links and invalid text', () => {
     expect(parsePastedLocation('31.2001, 29.9187').outsideCairo).toBe(true)
     expect(parsePastedLocation('https://maps.app.goo.gl/abc123'))
       .toEqual({ error: 'short_link' })
-    expect(parsePastedLocation('شارع التحرير')).toEqual({ error: 'invalid' })
+    expect(parsePastedLocation('شارع التحرير')).toEqual({ address: 'شارع التحرير' })
     expect(parsePastedLocation('95, 200')).toEqual({ error: 'invalid' })
     expect(parsePastedLocation('   ')).toEqual({ error: 'empty' })
   })

@@ -39,6 +39,7 @@ commit it, never send it to anyone, and keep `node_modules` out of Git.
 | `DELIVERY_CODE_MAX_ATTEMPTS` | `5` | Wrong delivery-code attempts before proof locks |
 | `TRACKING_RATE_LIMIT` | `120` | Public tracking requests per IP per minute |
 | `QUOTE_RATE_LIMIT` | `60` | Quote requests per IP per minute |
+| `GEOCODE_RATE_LIMIT` | `30` | Pasted-address geocode requests per user per minute |
 
 The business defaults above (10% commission, customer pays delivery, 60-second
 courier offer) are the currently agreed starting values and are meant to be
@@ -80,6 +81,7 @@ Login is limited to 10 attempts per client IP per 15 minutes using atomic MongoD
 - `GET /health` — database check.
 - `GET /api/merchants` and `GET /api/couriers` — admin-only profile lists.
 - `GET /api/delivery-areas` — authenticated merchant/admin list of the Cairo-only address options.
+- `POST /api/geocode` — merchant/admin conversion of a pasted address (for example from a Google Maps `/maps/place/...` link that contains a Place ID but no coordinates) to approximate coordinates via OpenStreetMap Nominatim, with caching, a Cairo/Egypt bias, timeout, and `GEOCODE_RATE_LIMIT`. No autocomplete; the user must review the pin because address geocoding can be approximate.
 - `GET /api/admin/delivery-pricing` and `PATCH /api/admin/delivery-pricing` — admin-only pricing settings.
 - `PATCH /api/admin/merchants/:id/location` — admin-only actual merchant pickup coordinates.
 - `POST /api/orders/quote` — merchant-only road-distance and delivery-fee preview.

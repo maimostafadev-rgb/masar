@@ -1,7 +1,7 @@
 // اختبارات منتقي الموقع بمحاكاة Leaflet: الضغط والسحب وGPS بالعربية،
 // تأكيد العنوان اليدوي، وإن الخريطة متحركش إلا بطلب صريح.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const mapState = vi.hoisted(() => ({ handlers: null, flyTo: vi.fn() }))
 
@@ -168,5 +168,40 @@ describe('LocationPicker', () => {
     expect(onChange).not.toHaveBeenCalled()
     expect(screen.getByText(/رابط مختصر/)).toBeTruthy()
     expect(mapState.flyTo).not.toHaveBeenCalled()
+  })
+
+  it('geocodes a Google Maps place link address through the backend', async () => {
+    const onChange = vi.fn()
+    const apiRequest = vi.fn().mockResolvedValue({
+      coordinates: [31.312366, 30.124603],
+      approximate: true,
+      displayName: 'Shagret Mariem, El Matareya, Cairo',
+    })
+    render(<LocationPicker value={[31.2, 30.1]} onChange={onChange} apiRequest={apiRequest} />)
+    const input = screen.getByLabelText(/الصق اللوكيشن/)
+    fireEvent.paste(input, {
+      clipboardData: {
+        getData: () => 'https://www.google.com/maps/place/2+Tawfik+Rebat,+Shagret+Mariem,+El+Matareya,+Cairo+Governorate/data=!4m2!3m1!1s0x145815a426560157:0x139092e7067f317e!18m1!1e1',
+      },
+    })
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith([31.312366, 30.124603]))
+    expect(apiRequest).toHaveBeenCalledWith('/api/geocode', {
+      method: 'POST',
+      body: JSON.stringify({
+        address: '2 Tawfik Rebat, Shagret Mariem, El Matareya, Cairo Governorate',
+      }),
+    })
+    expect(screen.getByText(/أقرب مكان معروف/)).toBeTruthy()
+  })
+
+  it('keeps the previous location when geocoding fails', async () => {
+    const onChange = vi.fn()
+    const apiRequest = vi.fn().mockRejectedValue(new Error('مش لاقي العنوان ده على الخريطة.'))
+    render(<LocationPicker value={[31.2, 30.1]} onChange={onChange} apiRequest={apiRequest} />)
+    const input = screen.getByLabelText(/الصق اللوكيشن/)
+    fireEvent.change(input, { target: { value: 'عنوان غير موجود، القاهرة' } })
+    fireEvent.click(screen.getByRole('button', { name: /تحديد على الخريطة/ }))
+    await waitFor(() => expect(screen.getByText(/مش لاقي العنوان/)).toBeTruthy())
+    expect(onChange).not.toHaveBeenCalled()
   })
 })

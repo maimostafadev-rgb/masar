@@ -34,6 +34,7 @@ const {
   updatePricingSettings,
 } = require('./src/services/deliveryPricingService');
 const { updateMerchantLocation } = require('./src/services/merchantLocationService');
+const { geocodeAddress } = require('./src/services/geocodeService');
 const { getDeliveryAreas } = require('./src/utils/location');
 const {
   LEDGER_TYPES,
@@ -116,6 +117,7 @@ function createRequestHandler(overrides = {}) {
     updateOrderStatus,
     canAccessOrder,
     quoteOrder,
+    geocodeAddress,
     getPricingSettings,
     updatePricingSettings,
     updateMerchantLocation,
@@ -337,6 +339,24 @@ function createRequestHandler(overrides = {}) {
       const order = await api.getOrderByTrackingToken(decodeURIComponent(trackingMatch[1]));
       if (!order) throw new HttpError(404, 'Tracking link is invalid');
       return sendJson(req, res, 200, { ok: true, data: order });
+    }
+
+    // تحويل عنوان ملصوق لإحداثيات: للتاجر والأدمن بس، وبحد استخدام منفصل
+    // عشان خدمة Nominatim المجانية متتضغطش. مفيش بحث أثناء الكتابة.
+    if (req.method === 'POST' && path === '/api/geocode') {
+      const user = await authenticatedUser(req, 'merchant', 'admin');
+      const retryAfter = await api.consumeSharedRateLimit(
+        Object.keys(overrides).length ? null : api.getDB(),
+        'geocode', user.id || user.profileId || req.socket?.remoteAddress || 'unknown',
+        getConfig().geocodeRateLimit, 60_000
+      );
+      if (retryAfter) {
+        res.setHeader('Retry-After', String(retryAfter));
+        throw new HttpError(429, 'طلبات تحديد العنوان كتيرة. استنى دقيقة وحاول تاني.');
+      }
+      const body = await readJsonBody(req);
+      const result = await api.geocodeAddress(body.address);
+      return sendJson(req, res, 200, { ok: true, data: result });
     }
 
     if (req.method === 'POST' && path === '/api/orders/quote') {

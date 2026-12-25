@@ -554,3 +554,33 @@ test('public tracking returns only the limited tracking projection', async () =>
     });
   });
 });
+
+test('geocode route requires merchant or admin auth', async () => {
+  let geocodedAddress;
+  await withApi({
+    geocodeAddress: async (address) => {
+      geocodedAddress = address;
+      return { coordinates: [31.312366, 30.124603], approximate: true };
+    },
+  }, async (baseUrl) => {
+    const anonymous = await request(baseUrl, '/api/geocode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: 'Shagret Mariem, El Matareya, Cairo' }),
+    });
+    assert.equal(anonymous.response.status, 401);
+    assert.equal(geocodedAddress, undefined);
+
+    const authorized = await request(baseUrl, '/api/geocode', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer merchant-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ address: 'Shagret Mariem, El Matareya, Cairo' }),
+    });
+    assert.equal(authorized.response.status, 200);
+    assert.equal(geocodedAddress, 'Shagret Mariem, El Matareya, Cairo');
+    assert.deepEqual(authorized.body.data.coordinates, [31.312366, 30.124603]);
+  });
+});
