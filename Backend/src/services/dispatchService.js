@@ -86,9 +86,10 @@ async function findNearestAvailableCourier(order, excludedCourierIds = [], db = 
     .filter((courier) => !isGizaArea(courier.area))
     .filter((courier) => !activeCourierIds.map(String).includes(String(courier._id)))
     .filter((courier) => !excludedCourierIds.map(String).includes(String(courier._id)))
-    .filter((courier) => courier.activeOrderId === undefined)
-    .filter((courier) => courier.dispatchClaim === undefined)
-    .filter((courier) => courier.releaseReceipt === undefined)
+    // null تعني لا حجز، مثل غياب الحقل تمامًا؛ القيمة الحقيقية فقط تمنع الاختيار.
+    .filter((courier) => courier.activeOrderId == null)
+    .filter((courier) => courier.dispatchClaim == null)
+    .filter((courier) => courier.releaseReceipt == null)
     .map((courier) => {
       const live = freshCourierLocation(courier);
       const storedCoordinates = courier.location?.coordinates;
@@ -183,9 +184,9 @@ async function assignCourierTransaction({
       {
         _id: courierId,
         status: 'available',
-        activeOrderId: { $exists: false },
-        dispatchClaim: { $exists: false },
-        releaseReceipt: { $exists: false },
+        activeOrderId: { $in: [null] },
+        dispatchClaim: { $in: [null] },
+        releaseReceipt: { $in: [null] },
       },
       {
         $set: {
@@ -194,6 +195,7 @@ async function assignCourierTransaction({
           assignmentOperationId: operationId,
           updatedAt: assignedAt,
         },
+        $unset: { dispatchClaim: '', releaseReceipt: '' },
       },
       { session }
     );
@@ -289,7 +291,24 @@ async function dispatchNearestCourier(
   if (!order || order.status !== 'searching_courier') {
     throw new HttpError(409, 'Order is no longer waiting for courier dispatch');
   }
-  if (recoverable && order.dispatchState !== 'waiting') {
+  if (recoverable && order.dispatchState == null) {
+    // طلبات قديمة آمنة بلا علامة انتظار: نثبتها ذريًا قبل التوزيع، بشرط
+    // ألا تكون مسندة أو لها آثار معلقة، حتى لا تعلق للأبد.
+    const normalized = await orders.updateOne(
+      {
+        _id: order._id,
+        status: 'searching_courier',
+        dispatchState: { $in: [null] },
+        assignedCourierId: { $in: [null] },
+        'pendingEffects.delivery': { $exists: false },
+        'pendingEffects.courierRelease': { $exists: false },
+      },
+      { $set: { dispatchState: 'waiting', updatedAt: new Date() } }
+    );
+    if (normalized.modifiedCount) order = { ...order, dispatchState: 'waiting' };
+    else order = await orders.findOne({ _id: orderId });
+  }
+  if (!order || order.status !== 'searching_courier' || order.dispatchState !== 'waiting') {
     throw new HttpError(409, 'Order is not eligible for dispatch recovery');
   }
 
@@ -353,7 +372,7 @@ async function dispatchNearestCourier(
 async function recoverWaitingDispatches(db = getDB(), dependencies = {}) {
   const orders = await db.collection('orders').find({
     status: 'searching_courier',
-    dispatchState: 'waiting',
+    dispatchState: { $in: ['waiting', null] },
     assignedCourierId: { $in: [null] },
     'pendingEffects.delivery': { $exists: false },
     'pendingEffects.courierRelease': { $exists: false },

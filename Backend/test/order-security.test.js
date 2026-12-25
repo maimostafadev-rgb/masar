@@ -490,7 +490,7 @@ test('unverified unknown commit result returns retryable error without repeating
   assert.equal(harness.data.couriers[0].status, 'available');
 });
 
-test('waiting-order scanner excludes historical, terminal, and pending-effect orders', async () => {
+test('waiting-order scanner recovers safe legacy orders and excludes terminal and pending-effect orders', async () => {
   const harness = createDispatchHarness({
     orders: [
       dispatchOrder({ _id: 'waiting-with-effect', pendingEffects: { delivery: {} } }),
@@ -512,8 +512,8 @@ test('waiting-order scanner excludes historical, terminal, and pending-effect or
     updateOrderStatus: dispatchStatusUpdater(harness.data),
   });
 
-  assert.equal(transactionCalls, 0);
-  assert.equal(harness.data.orders.find((order) => order._id === 'legacy').status, 'searching_courier');
+  assert.equal(transactionCalls, 1);
+  assert.equal(harness.data.orders.find((order) => order._id === 'legacy').status, 'assigned');
   assert.equal(harness.data.orders.find((order) => order._id === 'cancelled').status, 'cancelled');
   assert.equal(harness.data.orders.find((order) => order._id === 'waiting-with-effect').status, 'searching_courier');
   assert.deepEqual(
@@ -573,6 +573,31 @@ test('scanner continues processing eligible orders after one order fails', async
   assert.equal(transactionCalls, 2);
   assert.equal(harness.data.orders[0].status, 'searching_courier');
   assert.equal(harness.data.orders[1].status, 'assigned');
+});
+
+test('legacy searching order without waiting marker is recovered safely', async () => {
+  const legacy = dispatchOrder({ assignedCourierId: null });
+  delete legacy.dispatchState;
+  const harness = createDispatchHarness({
+    orders: [legacy],
+    couriers: [dispatchCourier('courier-01', {
+      activeOrderId: null,
+      dispatchClaim: null,
+      releaseReceipt: null,
+      locationUpdatedAt: new Date(),
+    })],
+    merchants: [dispatchMerchant()],
+  });
+
+  await recoverWaitingDispatches(harness.db, {
+    runInTransaction: harness.runInTransaction,
+    updateOrderStatus: dispatchStatusUpdater(harness.data),
+  });
+
+  assert.equal(harness.data.orders[0].status, 'assigned');
+  assert.equal(harness.data.orders[0].assignedCourierId, 'courier-01');
+  assert.equal(harness.data.couriers[0].status, 'busy');
+  assert.equal(harness.data.couriers[0].activeOrderId, 'order-1');
 });
 
 test('rejection-triggered dispatch excludes the rejecting courier and stays recoverable', async () => {
@@ -781,7 +806,12 @@ test('Cairo dispatch excludes Giza couriers and interprets stored coordinates as
 test('candidate ranking excludes couriers with legacy claims or incompatible release receipts', async () => {
   const claimed = dispatchCourier('claimed', { dispatchClaim: { claimId: 'legacy-claim' } });
   const releasing = dispatchCourier('releasing', { releaseReceipt: { operationId: 'release-1' } });
-  const available = dispatchCourier('available');
+  const active = dispatchCourier('active', { activeOrderId: 'order-other' });
+  const available = dispatchCourier('available', {
+    activeOrderId: null,
+    dispatchClaim: null,
+    releaseReceipt: null,
+  });
   const db = {
     collection(name) {
       if (name === 'merchants') return { async findOne() { return dispatchMerchant(); } };
@@ -789,7 +819,7 @@ test('candidate ranking excludes couriers with legacy claims or incompatible rel
         return { find() { return { project() { return this; }, async toArray() { return []; } }; } };
       }
       if (name === 'couriers') {
-        return { find() { return { async toArray() { return [claimed, releasing, available]; } }; } };
+        return { find() { return { async toArray() { return [claimed, releasing, active, available]; } }; } };
       }
       throw new Error(`Unexpected collection: ${name}`);
     },

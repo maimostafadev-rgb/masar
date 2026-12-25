@@ -52,15 +52,16 @@ function isOfferExpired(order) {
 
 export default function CourierDashboard({ user, apiRequest, apiList }) {
   const profile = user?.profile || {}
+  // الباك إند بيرجع status؛ قراءة available وحدها كانت تعرض حالة غلط.
   const [available, setAvailable] = useState(
-    () => Boolean(profile.available ?? profile.isAvailable),
+    () => profile.status === 'available',
   )
   const [offers, setOffers] = useState([])
   const [activeOrders, setActiveOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState('')
   const [availabilityBusy, setAvailabilityBusy] = useState(false)
-  const [locationState, setLocationState] = useState('off') // off | sending | error
+  const [locationState, setLocationState] = useState('off') // off | waiting | sending | error
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const lastLocationSentAt = useRef(0)
@@ -104,7 +105,7 @@ export default function CourierDashboard({ user, apiRequest, apiList }) {
       setLocationState('error')
       return undefined
     }
-    setLocationState('sending')
+    setLocationState('waiting')
     const watchId = navigator.geolocation.watchPosition(
       ({ coords }) => {
         const now = Date.now()
@@ -115,7 +116,11 @@ export default function CourierDashboard({ user, apiRequest, apiList }) {
           body: JSON.stringify({ coordinates: [coords.longitude, coords.latitude] }),
         }).then(
           () => setLocationState('sending'),
-          () => setLocationState('error'),
+          () => {
+            // فشل الإرسال لا يتحسب نجاحًا، ونسمح بإعادة المحاولة مع GPS التالي.
+            lastLocationSentAt.current = 0
+            setLocationState('error')
+          },
         )
       },
       () => setLocationState('error'),
@@ -129,14 +134,19 @@ export default function CourierDashboard({ user, apiRequest, apiList }) {
     setAvailabilityBusy(true)
     setError('')
     try {
-      await apiRequest('/api/couriers/me/availability', {
+      const response = await apiRequest('/api/couriers/me/availability', {
         method: 'PATCH',
         body: JSON.stringify({ available: nextAvailable }),
       })
-      setAvailable(nextAvailable)
-      setNotice(nextAvailable
-        ? 'أنت الآن متاح لاستقبال الطلبات، وموقعك بيتبعت دوريًا.'
-        : 'أنت الآن غير متاح. إرسال الموقع هيقف لو مفيش طلب نشط معاك.')
+      // نعرض حالة الخادم الفعلية، فقد يبقى المندوب مشغولًا بطلب نشط.
+      const actualStatus = response?.data?.status ?? response?.status
+      const actualAvailable = actualStatus ? actualStatus === 'available' : nextAvailable
+      setAvailable(actualAvailable)
+      setNotice(actualStatus === 'busy'
+        ? 'أنت مشغول بطلب نشط، وستبقى غير متاح لعروض جديدة حتى تنهيه.'
+        : actualAvailable
+          ? 'أنت الآن متاح لاستقبال الطلبات، وسيُرسل موقعك بعد نجاح تحديد GPS.'
+          : 'أنت الآن غير متاح. إرسال الموقع هيقف لو مفيش طلب نشط معاك.')
       if (nextAvailable) loadOrders(true)
     } catch (requestError) {
       setError(requestError.message)
@@ -205,10 +215,12 @@ export default function CourierDashboard({ user, apiRequest, apiList }) {
           <strong>{available ? 'أنت متاح الآن' : 'أنت غير متاح'}</strong>
           <p className="muted">
             {locationState === 'sending'
-              ? 'موقعك بيتبعت دوريًا أثناء التوفر أو وجود طلب نشط.'
-              : locationState === 'error'
-                ? 'تعذر إرسال موقعك. راجع إذن GPS في المتصفح.'
-                : 'إرسال الموقع متوقف.'}
+              ? 'تم إرسال موقعك، وسيتحدث دوريًا أثناء التوفر أو وجود طلب نشط.'
+              : locationState === 'waiting'
+                ? 'جارٍ تحديد موقعك… لم يصل موقع حديث للخادم بعد.'
+                : locationState === 'error'
+                  ? 'تعذر تحديد موقعك أو إرساله. اسمح بالموقع في المتصفح وابقَ في هذه الصفحة، فلن تصلك عروض جديدة من دون موقع حديث.'
+                  : 'إرسال الموقع متوقف.'}
           </p>
         </div>
         <button

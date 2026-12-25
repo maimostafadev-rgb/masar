@@ -369,14 +369,14 @@ async function releaseCourierForOrder(order, db) {
 
     if (courier.releaseReceipt?.operationId !== effect.operationId
       && courier.status === 'available'
-      && courier.activeOrderId === undefined
-      && courier.releaseReceipt === undefined) {
+      && courier.activeOrderId == null
+      && courier.releaseReceipt == null) {
       released = await couriers.updateOne(
         {
           _id: courierId,
           status: 'available',
-          activeOrderId: { $exists: false },
-          releaseReceipt: { $exists: false },
+          activeOrderId: { $in: [null] },
+          releaseReceipt: { $in: [null] },
         },
         { $set: { releaseReceipt: receipt, updatedAt: new Date() } }
       );
@@ -385,7 +385,7 @@ async function releaseCourierForOrder(order, db) {
 
     if (courier.releaseReceipt?.operationId !== effect.operationId
       && courier.status === 'busy'
-      && courier.activeOrderId === undefined) {
+      && courier.activeOrderId == null) {
       const competingOrders = await db.collection('orders').find({
         _id: { $ne: order._id },
         assignedCourierId: courierId,
@@ -393,7 +393,7 @@ async function releaseCourierForOrder(order, db) {
       }).limit(1).toArray();
       if (competingOrders.length === 0) {
         released = await couriers.updateOne(
-          { _id: courierId, status: 'busy', activeOrderId: { $exists: false } },
+          { _id: courierId, status: 'busy', activeOrderId: { $in: [null] } },
           {
             $set: { status: 'available', releaseReceipt: receipt, updatedAt: new Date() },
             $unset: { dispatchClaim: '' },
@@ -401,6 +401,32 @@ async function releaseCourierForOrder(order, db) {
         );
         if (released.modifiedCount) courier = { ...courier, releaseReceipt: receipt };
       }
+    }
+
+    // شفاء حالة قديمة: التوفر اتقلب available/offline والمندوب لسه مربوط
+    // بنفس الطلب ده بالذات، فالتحرير آمن؛ offline تفضل offline.
+    if (courier.releaseReceipt?.operationId !== effect.operationId
+      && courier.releaseReceipt == null
+      && courier.activeOrderId != null
+      && String(courier.activeOrderId) === String(orderId)
+      && ['available', 'offline'].includes(courier.status)) {
+      released = await couriers.updateOne(
+        {
+          _id: courierId,
+          status: courier.status,
+          activeOrderId: courier.activeOrderId,
+          releaseReceipt: { $in: [null] },
+        },
+        {
+          $set: {
+            status: courier.status === 'offline' ? 'offline' : 'available',
+            releaseReceipt: receipt,
+            updatedAt: new Date(),
+          },
+          $unset: { activeOrderId: '', dispatchClaim: '' },
+        }
+      );
+      if (released.modifiedCount) courier = { ...courier, releaseReceipt: receipt };
     }
 
     if (courier.releaseReceipt?.operationId !== effect.operationId) {

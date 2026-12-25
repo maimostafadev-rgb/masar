@@ -7,6 +7,7 @@ const {
   updateOrderStatus,
 } = require('../src/services/orderService');
 const { settleLedgerEntry } = require('../src/services/ledgerService');
+const { updateCourierAvailability } = require('../src/services/courierService');
 const {
   consumeSharedRateLimit,
   createMongoLoginRateLimiter,
@@ -41,7 +42,7 @@ function matches(document, filter = {}) {
       return Object.entries(expected).every(([operator, value]) => {
         if (operator === '$exists') return (actual !== undefined) === value;
         if (operator === '$ne') return !valuesEqual(actual, value);
-        if (operator === '$in') return value.some((candidate) => valuesEqual(actual, candidate));
+        if (operator === '$in') return value.some((candidate) => candidate === null ? actual == null : valuesEqual(actual, candidate));
         if (operator === '$gte') return actual >= value;
         if (operator === '$lte') return actual <= value;
         return false;
@@ -294,6 +295,28 @@ test('courier release recovery never releases a courier already assigned elsewhe
   assert.equal(db.data.couriers[0].status, 'busy');
   assert.equal(db.data.couriers[0].activeOrderId, 'order-2');
   assert.equal(db.data.orders[0].pendingEffects.courierRelease.operationId, 'release-1');
+});
+
+test('availability toggle while busy does not overwrite the busy assignment', async () => {
+  const db = deliveryDb();
+  const courier = await updateCourierAvailability('courier-1', true, db);
+  assert.equal(courier.status, 'busy');
+  assert.equal(db.data.couriers[0].status, 'busy');
+  assert.equal(db.data.couriers[0].activeOrderId, 'order-1');
+});
+
+test('delivery finalization heals a courier left available with this active order', async () => {
+  const db = deliveryDb();
+  db.data.couriers[0].status = 'available';
+  const order = await updateOrderStatus(
+    'order-1', 'delivered', 'courier', 'courier-1', undefined, db,
+    { deliveryProofVerified: true }
+  );
+  assert.equal(order.status, 'delivered');
+  assert.equal(db.data.couriers[0].status, 'available');
+  assert.equal(db.data.couriers[0].activeOrderId, undefined);
+  assert.equal(db.data.orders[0].pendingEffects.courierRelease, undefined);
+  await recoverPendingOrderEffects(db);
 });
 
 test('concurrent settlement attempts have exactly one winner', async () => {

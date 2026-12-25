@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import CourierDashboard from './CourierDashboard'
 
-const user = { role: 'courier', profile: { _id: 'courier-1', available: false } }
+const user = { role: 'courier', profile: { _id: 'courier-1', status: 'offline' } }
 
 function mockApis() {
   const apiList = vi.fn(async (path) => {
@@ -57,6 +57,39 @@ describe('CourierDashboard', () => {
     expect(await screen.findByText(/مهلة قبول العرض/)).toBeTruthy()
     expect(screen.getByText('250.00 ج.م')).toBeTruthy()
     expect(screen.getByRole('button', { name: /استلمت الطلب من المتجر/ })).toBeTruthy()
+  })
+
+  it('starts available from profile.status and shows server busy state after toggle', async () => {
+    const { apiList, apiRequest } = mockApis()
+    apiRequest.mockImplementation(async (path) => (
+      path.includes('/availability') ? { data: { status: 'busy' } } : {}
+    ))
+    render(
+      <CourierDashboard
+        user={{ role: 'courier', profile: { _id: 'courier-1', status: 'available' } }}
+        apiRequest={apiRequest}
+        apiList={apiList}
+      />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /إيقاف التوفر/ }))
+    expect(await screen.findByText(/مشغول بطلب نشط/)).toBeTruthy()
+    expect(screen.getByText('أنت غير متاح')).toBeTruthy()
+  })
+
+  it('does not claim location was sent before GPS succeeds', async () => {
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { watchPosition: () => 9, clearWatch: vi.fn() },
+    })
+    const { apiList, apiRequest } = mockApis()
+    render(
+      <CourierDashboard
+        user={{ role: 'courier', profile: { _id: 'courier-1', status: 'available' } }}
+        apiRequest={apiRequest}
+        apiList={apiList}
+      />,
+    )
+    expect(await screen.findByText(/لم يصل موقع حديث للخادم بعد/)).toBeTruthy()
   })
 
   it('advances accepted orders to picked_up via the status endpoint', async () => {
