@@ -605,15 +605,18 @@ function createRequestHandler(overrides = {}) {
       });
     }
     if (statusCode >= 500) console.error('Request failed:', error);
+    // الأخطاء المعروفة اللي ليها code رسالتها آمنة ومقصودة للمستخدم،
+    // فبنرجعها مع الكود عشان الواجهة تترجمها؛ المجهول بس بيبقى عام.
+    const knownError = error instanceof HttpError && typeof error.code === 'string';
     const response = {
       ok: false,
-      error: statusCode >= 500
-        && error.code !== 'ROUTING_BUDGET_NOT_CONFIGURED'
+      error: statusCode >= 500 && !knownError
         ? 'Internal server error'
         : error.message,
+      ...(knownError ? { code: error.code } : {}),
     };
-    if (statusCode < 500 && Array.isArray(error.errors)) response.errors = error.errors;
-    if (statusCode < 500 && error.details) response.data = error.details;
+    if (Array.isArray(error.errors)) response.errors = error.errors;
+    if (error.details) response.data = error.details;
     return sendJson(req, res, statusCode, response);
   }
   }

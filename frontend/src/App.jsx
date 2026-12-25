@@ -22,6 +22,7 @@ import {
   paginationLabel,
   personName,
   relativeTimeLabel,
+  merchantOrderErrorMessage,
   statusLabel,
 } from './utils/orders'
 
@@ -43,6 +44,7 @@ async function apiRequestFull(path, options = {}) {
   if (!response.ok || result.ok === false) {
     const error = new Error(result.error || 'حدث خطأ غير متوقع')
     error.status = response.status
+    error.code = result.code
     error.data = result.data
     throw error
   }
@@ -189,7 +191,7 @@ function Home({ user }) {
   </section>
 }
 
-function MerchantDashboard({ user }) {
+export function MerchantDashboard({ user }) {
   const merchant = user.profile
   const formRef = useRef(null)
   const [quantities, setQuantities] = useState({})
@@ -208,6 +210,7 @@ function MerchantDashboard({ user }) {
   const [submitting, setSubmitting] = useState(false)
   const [quoting, setQuoting] = useState(false)
   const [error, setError] = useState('')
+  const [orderActionError, setOrderActionError] = useState('')
   const [createdOrder, setCreatedOrder] = useState(null)
   // مفتاح منع تكرار ثابت لمحاولة الإنشاء الحالية: لو الشبكة قطعت وحاولنا
   // تاني بنفس المفتاح، الباك إند يرجع نفس الطلب بدل ما يعمل طلب مكرر.
@@ -265,15 +268,16 @@ function MerchantDashboard({ user }) {
 
   async function requestQuote() {
     setError('')
+    setOrderActionError('')
     setCreatedOrder(null)
     setQuote(null)
     if (!formRef.current?.reportValidity()) return
     if (!currentItems().length) {
-      setError('اختر منتجاً واحداً على الأقل')
+      setOrderActionError('اختر منتجاً واحداً على الأقل قبل حساب رسوم التوصيل.')
       return
     }
     if (!isValidCoordinates(coordinates)) {
-      setError('حدد موقع العميل الحقيقي على الخريطة قبل حساب رسوم التوصيل.')
+      setOrderActionError('حدد موقع العميل الحقيقي على الخريطة قبل حساب رسوم التوصيل.')
       return
     }
 
@@ -285,7 +289,8 @@ function MerchantDashboard({ user }) {
       })
       setQuote(result)
     } catch (err) {
-      setError(err.message)
+      // خطأ الحساب يظهر جنب الزر اللي اتضغط، مش فوق الصفحة بعيد عنه.
+      setOrderActionError(merchantOrderErrorMessage(err))
     } finally {
       setQuoting(false)
     }
@@ -294,9 +299,10 @@ function MerchantDashboard({ user }) {
   async function placeOrder(event) {
     event.preventDefault()
     setError('')
+    setOrderActionError('')
     setCreatedOrder(null)
     if (!quote) {
-      setError('احسب رسوم التوصيل وراجعها قبل تأكيد الطلب.')
+      setOrderActionError('احسب رسوم التوصيل وراجعها قبل تأكيد الطلب.')
       return
     }
 
@@ -324,7 +330,7 @@ function MerchantDashboard({ user }) {
       if (err.status === 409 && err.data?.quote) {
         setQuote(err.data.quote)
       }
-      setError(err.message)
+      setOrderActionError(merchantOrderErrorMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -403,12 +409,36 @@ function MerchantDashboard({ user }) {
         <button className="refresh-button quote-button" type="button" disabled={quoting || submitting || areasLoading} onClick={requestQuote}>
           {quoting ? 'جارٍ حساب المسافة ورسوم التوصيل…' : 'احسب رسوم التوصيل'}
         </button>
+        {orderActionError && (
+          <div className="alert error order-action-error" role="alert">
+            {orderActionError}
+          </div>
+        )}
         {quote && <div className="order-quote" role="status">
           <strong>رسوم التوصيل: {formatMoneyFields(quote, 'deliveryFeeCents', 'deliveryFee')}</strong>
-          {Number.isFinite(Number(quote.distanceMeters)) && <span>مسافة الطريق: {(quote.distanceMeters / 1000).toFixed(2)} كم</span>}
-          <span>تم الحساب من موقع المتجر إلى موقع العميل المحددين.</span>
+          {Number.isFinite(Number(quote.distanceMeters)) && (
+            <span>
+              {quote.pricingMode === 'demo' ? 'مسافة تقريبية للتجربة المحلية' : 'مسافة الطريق'}:
+              {' '}{(quote.distanceMeters / 1000).toFixed(2)} كم
+            </span>
+          )}
+          <span>
+            {quote.pricingMode === 'demo'
+              ? 'ده حساب تجريبي محلي، مش رسوم طريق حقيقية للإنتاج.'
+              : 'تم الحساب من موقع المتجر إلى موقع العميل المحددين.'}
+          </span>
         </div>}
-        <button className="place-order-button" type="submit" disabled={submitting || quoting || !quote}>
+        {!quote && !orderActionError && (
+          <p className="confirm-disabled-reason">
+            زر تأكيد الطلب هيتفعّل بعد ما تحسب رسوم التوصيل وتراجعها.
+          </p>
+        )}
+        <button
+          className="place-order-button"
+          type="submit"
+          disabled={submitting || quoting || !quote}
+          title={!quote ? 'احسب رسوم التوصيل أولًا عشان زر التأكيد يتفعّل' : undefined}
+        >
           {submitting ? 'جارٍ تأكيد السعر وإنشاء الأوردر…' : quote ? `تأكيد الطلب — ${formatMoneyFields(quote, 'deliveryFeeCents', 'deliveryFee')}` : 'أكد الطلب بعد مراجعة الرسوم'}
         </button>
       </form>

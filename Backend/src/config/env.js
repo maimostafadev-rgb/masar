@@ -37,7 +37,10 @@ function originList(env) {
 
 function getConfig(env = process.env) {
   const port = integerSetting(env, 'PORT', 5000, { min: 1, max: 65535 });
-  const pricingMode = (env.DELIVERY_PRICING_MODE || 'routing').toLowerCase();
+  // في التطوير المحلي من غير إعداد صريح بنستخدم تقدير demo عشان رحلة
+  // الطلب تشتغل من غير مفاتيح طرق؛ الإنتاج يفضل routing وfail-closed.
+  const pricingMode = (env.DELIVERY_PRICING_MODE
+    || (env.NODE_ENV === 'production' ? 'routing' : 'demo')).toLowerCase();
   if (!['routing', 'demo'].includes(pricingMode)) {
     throw new HttpError(500, 'DELIVERY_PRICING_MODE must be routing or demo');
   }

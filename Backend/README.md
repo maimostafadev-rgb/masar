@@ -29,7 +29,7 @@ commit it, never send it to anyone, and keep `node_modules` out of Git.
 | `JWT_EXPIRES_IN_SECONDS` | `3600` | Token lifetime |
 | `OPENROUTESERVICE_API_KEY` | *(empty)* | Road-routing key, backend only |
 | `OPENROUTESERVICE_GLOBAL_BUDGET`, `OPENROUTESERVICE_BUDGET_WINDOW_MS` | *(empty)* | Provider request budget; leave empty until the real quota is verified (see routing note below) |
-| `DELIVERY_PRICING_MODE` | `routing` | `routing` = real road distance; `demo` = straight-line estimate, explicit non-production use only, never in production |
+| `DELIVERY_PRICING_MODE` | `demo` outside production, `routing` in production | `routing` = real road distance; `demo` = straight-line estimate, non-production only, never in production |
 | `COURIER_OFFER_TIMEOUT_SECONDS` | `60` | Courier offer acceptance window before dispatch moves on |
 | `COURIER_LOCATION_MAX_AGE_SECONDS` | `120` | Courier location older than this is not dispatchable |
 | `PLATFORM_COMMISSION_PERCENT` | `10` | Platform commission, % of merchandise subtotal |
@@ -203,12 +203,12 @@ MongoDB counter approach as login limiting.
 
 ### Demo pricing mode
 
-`DELIVERY_PRICING_MODE=routing` is the normal mode described below.
-`DELIVERY_PRICING_MODE=demo` is an explicit opt-in for local/demo use without
-a routing key: quotes use a straight-line distance estimate, responses and
-order pricing snapshots are marked demo-priced, and the mode must never be
-enabled in production. Demo fees are for demonstrating the flow, not for
-charging anyone.
+Outside production, an unset `DELIVERY_PRICING_MODE` defaults to `demo` for
+local use without a routing key: quotes use a straight-line distance estimate,
+responses and order pricing snapshots are marked demo-priced, and the mode
+must never be enabled in production. In production the default is `routing`,
+and explicitly setting `routing` in development keeps fail-closed routing
+behavior. Demo fees are for demonstrating the flow, not for charging anyone.
 
 ## Ledger endpoints
 - `GET /api/ledger` — authenticated, filtered entries; merchant/courier results are scoped to their profile.

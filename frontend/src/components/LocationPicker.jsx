@@ -21,8 +21,8 @@ import './LocationPicker.css'
 import { isValidCoordinates, parsePastedLocation, toLatLng } from '../utils/location'
 import {
   CAIRO_VIEWPORT,
-  CARTO_ATTRIBUTION,
-  CARTO_TILE_URL,
+  MAP_ATTRIBUTION,
+  MAP_TILE_URL,
   pinIcon,
 } from './mapMarkers'
 
@@ -242,7 +242,7 @@ export default function LocationPicker({ value, onChange, label, onAddressConfir
         scrollWheelZoom
         className="masar-map location-map"
       >
-        <TileLayer attribution={CARTO_ATTRIBUTION} url={CARTO_TILE_URL} subdomains="abcd" maxZoom={20} />
+        <TileLayer attribution={MAP_ATTRIBUTION} url={MAP_TILE_URL} maxZoom={19} />
         <MapClickHandler onPick={pick} />
         <MapFlyTo flyRequest={flyRequest} />
         {selected && accuracyMeters != null && gpsState === 'done' && (

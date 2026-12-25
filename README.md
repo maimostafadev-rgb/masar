@@ -103,20 +103,20 @@ Safety rules built into the seed:
 | `TRACKING_RATE_LIMIT` | `120` | Public tracking requests per IP per minute |
 | `QUOTE_RATE_LIMIT` | `60` | Delivery-quote requests per IP per minute |
 | `GEOCODE_RATE_LIMIT` | `30` | Pasted-address geocode requests per user per minute |
-| `DELIVERY_PRICING_MODE` | `routing` | `routing` = real road distance; `demo` = estimate, non-production only |
+| `DELIVERY_PRICING_MODE` | `demo` outside production, `routing` in production | `routing` = real road distance; `demo` = estimate, non-production only |
 
 These defaults are the currently agreed starting values, not final business
 decisions — change them in `.env`, not in code.
 
 ### Demo pricing mode
 
-With `DELIVERY_PRICING_MODE=routing` (the default), delivery fees come from
-OpenRouteService road distance, and a missing pickup location or unavailable
-routing blocks order creation. With `DELIVERY_PRICING_MODE=demo`, quotes use a
-straight-line estimate so the flow can be demonstrated without a routing key.
-Demo mode is explicit opt-in for local/demo use only: it must never run in
-production, and quotes/orders created under it are marked as demo-priced so
-nobody mistakes the fee for a real one.
+Outside production, an unset `DELIVERY_PRICING_MODE` defaults to `demo`, so
+the local order flow works without routing keys; quotes use a straight-line
+estimate and are marked demo-priced. In production the default is `routing`:
+delivery fees come from OpenRouteService road distance, and a missing pickup
+location or unavailable routing blocks order creation. Setting
+`DELIVERY_PRICING_MODE=routing` explicitly in development keeps that
+fail-closed behavior. Demo mode must never run in production.
 
 ## Main flows and contracts
 

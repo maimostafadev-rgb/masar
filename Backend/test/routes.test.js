@@ -5,6 +5,7 @@ const { createRequestHandler } = require('../server');
 const { canAccessOrder } = require('../src/services/orderService');
 const { requireRole } = require('../src/middleware/auth');
 const { createLoginRateLimiter } = require('../src/middleware/loginRateLimit');
+const { HttpError } = require('../src/utils/httpError');
 
 // Injected services keep these tests focused on HTTP behavior.
 async function withApi(overrides, run) {
@@ -582,5 +583,31 @@ test('geocode route requires merchant or admin auth', async () => {
     assert.equal(authorized.response.status, 200);
     assert.equal(geocodedAddress, 'Shagret Mariem, El Matareya, Cairo');
     assert.deepEqual(authorized.body.data.coordinates, [31.312366, 30.124603]);
+  });
+});
+
+
+test('known quote configuration errors return their safe code instead of internal error', async () => {
+  await withApi({
+    quoteOrder: async () => {
+      const error = new HttpError(
+        503,
+        'Road routing is disabled until the OpenRouteService account budget is configured.'
+      );
+      error.code = 'ROUTING_BUDGET_NOT_CONFIGURED';
+      throw error;
+    },
+  }, async (baseUrl) => {
+    const { response, body } = await request(baseUrl, '/api/orders/quote', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer merchant-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ deliveryAddress: { area: 'المطرية' } }),
+    });
+    assert.equal(response.status, 503);
+    assert.equal(body.code, 'ROUTING_BUDGET_NOT_CONFIGURED');
+    assert.match(body.error, /OpenRouteService/);
   });
 });

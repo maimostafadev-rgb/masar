@@ -100,3 +100,17 @@
 .status-assigned{background:#e2edfb;color:#2f6fb2}
 .status-searching_courier,.status-pending,.status-preparing,.status-ready{background:#fdf3e3;color:#8a6d1f}
 @media(max-width:700px){.availability-card{flex-direction:column;align-items:stretch}.availability-toggle{width:100%}.tracking-map{height:300px}.ops-map{height:320px}.ops-actions{grid-template-columns:1fr}.delivery-code-box strong{font-size:28px}}
+
+/* خطأ حساب الرسوم/التأكيد بيظهر جنب الأزرار نفسها، وسبب تعطيل التأكيد
+   مكتوب تحته عشان التاجر ميدورش على الرسالة فوق الصفحة. */
+.order-action-error {
+  margin: 0 0 14px;
+  line-height: 1.7;
+}
+
+.confirm-disabled-reason {
+  margin: 0 0 12px;
+  color: #65736b;
+  font-size: 13px;
+  line-height: 1.7;
+}

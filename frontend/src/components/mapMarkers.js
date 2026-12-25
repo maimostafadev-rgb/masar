@@ -1,11 +1,11 @@
 // علامات الخريطة وبلاطات الأساس المشتركة بين كل الخرائط.
-// بلاطات CARTO الفاتحة أوضح من شكل OSM الافتراضي ومجانية بشرط ذكر المصدر،
-// فلازم ننسب OpenStreetMap وCARTO معًا في كل خريطة.
+// بلاطات OpenStreetMap القياسية مجانية ومش محتاجة API key، وبشرط
+// ذكر مصدر OpenStreetMap في كل خريطة.
 import L from 'leaflet'
-export const CARTO_TILE_URL =
-  'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
-export const CARTO_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+export const MAP_TILE_URL =
+  'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+export const MAP_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 
 // القاهرة مجرد منظر بداية للخريطة لما لسه مفيش موقع مختار،
 // وممنوع تتسجل كموقع عميل أو تاجر.

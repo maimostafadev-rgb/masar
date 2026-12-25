@@ -6,6 +6,7 @@ const {
   confirmQuote,
   authorizeRoutingRequest,
 } = require('../src/services/deliveryPricingService');
+const { getConfig } = require('../src/config/env');
 
 const address = {
   governorate: 'cairo',
@@ -25,6 +26,19 @@ async function withTestJwtSecret(run) {
   } finally {
     if (previous === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = previous;
+  }
+}
+
+// اختبارات الطريق لازم تفعّل routing صراحة، لأن التطوير من غير إعداد
+// بيستخدم demo. بنرجع القيمة القديمة بعد كل اختبار عشان منلوثش غيره.
+async function withPricingMode(mode, run) {
+  const previous = process.env.DELIVERY_PRICING_MODE;
+  process.env.DELIVERY_PRICING_MODE = mode;
+  try {
+    return await run();
+  } finally {
+    if (previous === undefined) delete process.env.DELIVERY_PRICING_MODE;
+    else process.env.DELIVERY_PRICING_MODE = previous;
   }
 }
 
@@ -61,7 +75,7 @@ test('delivery fee uses distance meters converted to kilometers and the configur
 });
 
 test('quote uses actual merchant and customer coordinates and returns a signed quote', async () => {
-  await withTestJwtSecret(async () => {
+  await withPricingMode('routing', () => withTestJwtSecret(async () => {
     let routeCoordinates;
     const quote = await calculateQuote({
       merchantId: 'merchant-01',
@@ -79,7 +93,7 @@ test('quote uses actual merchant and customer coordinates and returns a signed q
     assert.equal(quote.distanceKm, 1);
     assert.equal(quote.deliveryFee, 35);
     assert.ok(quote.quoteToken);
-  });
+  }));
 });
 
 test('quote cannot fall back to district coordinates when store pickup location is missing', async () => {
@@ -117,7 +131,7 @@ test('Giza merchant profiles cannot quote new Cairo delivery orders', async () =
 });
 
 test('a changed recalculated fee returns a refreshed quote without accepting the old quote', async () => {
-  await withTestJwtSecret(async () => {
+  await withPricingMode('routing', () => withTestJwtSecret(async () => {
     const db = createDb({ pricing: { baseFee: 30, pricePerKm: 5 } });
     let routingAuthorizations = 0;
     const authorizeRouting = async () => { routingAuthorizations += 1; };
@@ -146,12 +160,12 @@ test('a changed recalculated fee returns a refreshed quote without accepting the
       }
     );
     assert.equal(routingAuthorizations, 2);
-  });
+  }));
 });
 
 test('quote routing fails closed before invoking the provider when the budget is unset', async () => {
   let providerCalled = false;
-  await assert.rejects(
+  await withPricingMode('routing', () => assert.rejects(
     calculateQuote({
       merchantId: 'merchant-01',
       deliveryAddress: address,
@@ -163,7 +177,7 @@ test('quote routing fails closed before invoking the provider when the budget is
       },
     }),
     { code: 'ROUTING_BUDGET_NOT_CONFIGURED' }
-  );
+  ));
   assert.equal(providerCalled, false);
 });
 
@@ -190,4 +204,19 @@ test('a changed address cannot reuse a previously signed quote', async () => {
       { statusCode: 409 }
     );
   });
+});
+
+
+test('pricing defaults to demo in development and routing in production', () => {
+  assert.equal(getConfig({ NODE_ENV: 'development' }).deliveryPricingMode, 'demo');
+  assert.equal(getConfig({ NODE_ENV: 'production' }).deliveryPricingMode, 'routing');
+  assert.equal(
+    getConfig({ NODE_ENV: 'development', DELIVERY_PRICING_MODE: 'routing' })
+      .deliveryPricingMode,
+    'routing'
+  );
+  assert.throws(
+    () => getConfig({ NODE_ENV: 'production', DELIVERY_PRICING_MODE: 'demo' }),
+    /not allowed in production/
+  );
 });

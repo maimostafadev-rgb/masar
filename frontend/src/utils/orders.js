@@ -197,3 +197,50 @@ export function personName(person, fallback) {
   if (typeof person === 'string') return person
   return person.name || person.businessName || fallback
 }
+
+// ترجمة أخطاء حساب الرسوم وإنشاء الطلب الشائعة لعربي مفهوم. الباك إند
+// بيرجع code ثابت للأخطاء المعروفة، والرسالة الإنجليزية الخام مش لازم
+// توصل للتاجر. المجهول بيبقى رسالة عامة من غير تفاصيل داخلية.
+const MERCHANT_ORDER_ERROR_MESSAGES = {
+  ROUTING_BUDGET_NOT_CONFIGURED:
+    'حساب رسوم التوصيل بالطريق لسه مش مهيأ على السيرفر. فعّل وضع التجربة المحلي DELIVERY_PRICING_MODE=demo أو اضبط إعدادات خدمة الطرق، وبعدين أعد تشغيل الباك إند.',
+  ROUTING_NOT_CONFIGURED:
+    'خدمة حساب مسافة الطريق مش مهيأة على السيرفر. فعّل وضع التجربة المحلي أو اضبط مفتاح خدمة الطرق.',
+  ROUTING_BUDGET_EXHAUSTED:
+    'حد استخدام خدمة حساب الطريق خلص مؤقتًا. استنى شوية وحاول تاني.',
+  ROUTING_RATE_LIMITED:
+    'طلبات حساب الطريق كتيرة دلوقتي. استنى دقيقة وحاول تاني.',
+  ROUTING_TIMEOUT:
+    'حساب مسافة الطريق أخد وقت طويل. حاول تاني.',
+  ROUTING_UNAVAILABLE:
+    'خدمة حساب مسافة الطريق غير متاحة دلوقتي. حاول تاني بعد شوية.',
+  ROUTING_FORBIDDEN_OR_QUOTA:
+    'خدمة حساب الطريق رفضت الطلب، غالبًا بسبب المفتاح أو حد الاستخدام. راجع إعدادات السيرفر.',
+  NO_ROUTABLE_ROUTE:
+    'مش لاقيين طريق توصيل للمكان ده. حرّك الدبوس لمكان أوضح على شارع وحاول تاني.',
+  DELIVERY_QUOTE_CHANGED:
+    'رسوم التوصيل اتغيرت. راجع الرسوم الجديدة وبعدين أكد الطلب.',
+}
+
+export function merchantOrderErrorMessage(error) {
+  if (error?.code && MERCHANT_ORDER_ERROR_MESSAGES[error.code]) {
+    return MERCHANT_ORDER_ERROR_MESSAGES[error.code]
+  }
+  const message = String(error?.message || '')
+  if (/merchant pickup location is not set/i.test(message)) {
+    return 'موقع استلام المحل لسه مش محفوظ. اطلب من الأدمن يحفظه قبل إنشاء الطلبات.'
+  }
+  if (/outside the active Cairo delivery area/i.test(message)) {
+    return 'المحل ده برّه نطاق توصيل القاهرة الحالي.'
+  }
+  if (/quote expired or changed/i.test(message)) {
+    return 'عرض رسوم التوصيل انتهى أو اتغير. احسب الرسوم تاني وراجعها قبل التأكيد.'
+  }
+  if (/too many quote requests/i.test(message)) {
+    return 'طلبات حساب الرسوم كتيرة. استنى دقيقة وحاول تاني.'
+  }
+  if (/internal server error/i.test(message) || Number(error?.status) >= 500) {
+    return 'حصل خطأ في السيرفر أثناء حساب الرسوم أو إنشاء الطلب. راجع إعدادات الباك إند وحاول تاني.'
+  }
+  return message || 'حصل خطأ غير متوقع. حاول تاني.'
+}

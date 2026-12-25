@@ -8,6 +8,7 @@ import {
   formatCountdown,
   isStaleLocation,
   isoWeekString,
+  merchantOrderErrorMessage,
   normalizeListResponse,
   offerSecondsLeft,
   orderDisplayNumber,
@@ -86,5 +87,20 @@ describe('misc helpers', () => {
   it('formats ISO weeks', () => {
     expect(isoWeekString(new Date(2026, 0, 1))).toBe('2026-W01')
     expect(isoWeekString(new Date(2026, 11, 24))).toBe('2026-W52')
+  })
+})
+
+
+describe('merchant order error messages', () => {
+  it('translates routing configuration errors to actionable Arabic', () => {
+    expect(merchantOrderErrorMessage({
+      code: 'ROUTING_BUDGET_NOT_CONFIGURED',
+      message: 'Road routing is disabled',
+      status: 503,
+    })).toMatch(/DELIVERY_PRICING_MODE=demo/)
+    expect(merchantOrderErrorMessage({
+      message: 'Internal server error',
+      status: 500,
+    })).toMatch(/خطأ في السيرفر/)
   })
 })

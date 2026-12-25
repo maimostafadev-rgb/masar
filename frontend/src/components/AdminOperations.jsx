@@ -28,8 +28,8 @@ import {
 } from '../utils/orders'
 import {
   CAIRO_VIEWPORT,
-  CARTO_ATTRIBUTION,
-  CARTO_TILE_URL,
+  MAP_ATTRIBUTION,
+  MAP_TILE_URL,
   pinIcon,
 } from './mapMarkers'
 
@@ -237,7 +237,7 @@ export default function AdminOperations({ apiRequest, apiList }) {
       {points.length > 0 ? (
         <>
           <MapContainer center={CAIRO_VIEWPORT} zoom={12} className="masar-map ops-map">
-            <TileLayer attribution={CARTO_ATTRIBUTION} url={CARTO_TILE_URL} subdomains="abcd" maxZoom={20} />
+            <TileLayer attribution={MAP_ATTRIBUTION} url={MAP_TILE_URL} maxZoom={19} />
             <FitOrders points={points} fitKey={fitKey} />
             {points.map((point, index) => (
               <Marker

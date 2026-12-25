@@ -22,8 +22,8 @@ import {
 import { isStaleLocation, relativeTimeLabel, statusLabel } from '../utils/orders'
 import {
   CAIRO_VIEWPORT,
-  CARTO_ATTRIBUTION,
-  CARTO_TILE_URL,
+  MAP_ATTRIBUTION,
+  MAP_TILE_URL,
   MARKER_KINDS,
   pinIcon,
 } from './mapMarkers'
@@ -106,7 +106,7 @@ export default function TrackingMap({ tracking }) {
         scrollWheelZoom={false}
         className="masar-map tracking-map"
       >
-        <TileLayer attribution={CARTO_ATTRIBUTION} url={CARTO_TILE_URL} subdomains="abcd" maxZoom={20} />
+        <TileLayer attribution={MAP_ATTRIBUTION} url={MAP_TILE_URL} maxZoom={19} />
         <FitBounds locations={locations} fitNonce={fitNonce} />
         {linePoints.length > 1 && (
           <Polyline
